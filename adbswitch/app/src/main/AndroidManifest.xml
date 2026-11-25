@@ -68,6 +68,15 @@
                  静态项顺序与图标都无法随状态控制，见该类注释 -->
         </activity>
 
+        <!-- MIUIX 主题主页：与 MainActivity 同为 singleTask，保证从快捷方式/磁贴进入时
+             能收到 onNewIntent。入口仍是 MainActivity（launcher），由主题偏好转发到这里。 -->
+        <activity
+            android:name=".MiuixMainActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme" />
+
         <!-- shortcut「一键开关」中转页：无界面（NoDisplay）完成切换后立即结束，
              不再闪现主设置页。声明必须挂在 application 直下、exported 供 launcher 拉起。
              taskAffinity="" 强制自建临时任务：若与主界面同任务，主界面在后台时

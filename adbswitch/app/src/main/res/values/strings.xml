@@ -92,6 +92,7 @@
     <string name="create_shortcut_done">已发起请求，若桌面未出现请手动添加</string>
 
     <string name="card_notify_title">通知</string>
+    <string name="card_settings_title">通用</string>
     <string name="btn_temp_close">关闭时显示通知</string>
     <string name="temp_close_sum">关闭调试时显示可一键恢复的常驻通知</string>
     <string name="live_update_title">测试灵动焦点通知</string>
@@ -274,4 +275,12 @@
     <string name="sc_toggle_dev_long">单独开关开发者选项，不打开界面</string>
     <string name="sc_toggle_a11y_short">无障碍服务</string>
     <string name="sc_toggle_a11y_long">单独开关第三方无障碍服务，不打开界面</string>
+
+    <!-- 界面主题：Material 为默认；MIUIX 使用 Compose MIUIX 组件重写全部页面 -->
+    <string name="ui_theme_title">界面主题</string>
+    <string name="ui_theme_sum">Material Design（默认）</string>
+    <string name="ui_theme_sum_miuix">MIUIX</string>
+    <string name="ui_theme_choose">选择界面主题</string>
+    <string name="ui_theme_material">Material Design</string>
+    <string name="ui_theme_miuix">MIUIX</string>
 </resources>

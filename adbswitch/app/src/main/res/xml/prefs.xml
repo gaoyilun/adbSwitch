@@ -140,6 +140,14 @@
         android:layout="@layout/pref_row"
         app:iconSpaceReserved="false" />
 
+    <!-- 界面主题：Material 保持默认；选 MIUIX 后由 ThemePrefs 路由到 Compose 页面 -->
+    <Preference
+        android:key="uiTheme"
+        android:title="@string/ui_theme_title"
+        android:summary="@string/ui_theme_sum"
+        android:layout="@layout/pref_row"
+        app:iconSpaceReserved="false" />
+
     <!-- 关于：点击弹窗展示版本号 / 包名 / 构建时间 / 授权模式 / 签名指纹。
          构建时间原先直接当行摘要显示，改为放进弹窗（摘要位置留给更有价值的信息）。 -->
     <Preference

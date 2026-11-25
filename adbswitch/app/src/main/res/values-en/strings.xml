@@ -77,6 +77,7 @@
     <string name="create_shortcut_done">Request sent; if it doesn\'t appear, add it manually</string>
 
     <string name="card_notify_title">Notification</string>
+    <string name="card_settings_title">General</string>
     <string name="btn_temp_close">Show notification when off</string>
     <string name="temp_close_sum">Show a persistent notification to restore with one tap when debug is off</string>
     <string name="live_update_title">Test Live Focus Notification</string>
@@ -218,4 +219,11 @@
     <string name="sc_toggle_a11y_short">Accessibility</string>
     <string name="sc_toggle_a11y_long">Toggle third-party accessibility services without opening the app</string>
     <string name="manage_drag_desc">Drag to reorder</string>
+
+    <string name="ui_theme_title">App theme</string>
+    <string name="ui_theme_sum">Material Design (default)</string>
+    <string name="ui_theme_sum_miuix">MIUIX</string>
+    <string name="ui_theme_choose">Choose app theme</string>
+    <string name="ui_theme_material">Material Design</string>
+    <string name="ui_theme_miuix">MIUIX</string>
 </resources>

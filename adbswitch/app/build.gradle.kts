@@ -1,7 +1,12 @@
 import java.util.Properties
 
+// 统一产物命名与新 Variant API 共用，避免 AGP 9 移除 applicationVariants 后两处值分叉。
+val appId = "com.elleng.adbswitch"
+val appVersionName = "1.1.2"
+
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // 构建时间戳（epoch millis）：注入 BuildConfig.BUILD_TIME_MS，App 底部格式化显示，
@@ -38,7 +43,8 @@ val signingProps = Properties().apply {
 
 android {
     namespace = "com.elleng.adbswitch"
-    compileSdk = 36
+    // MIUIX 0.9.4 依赖 Compose 1.12.0 / material-color-utilities 5.0.1，最低要求 compileSdk 37。
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
 
     // AGP 8 默认不生成 BuildConfig，这里显式开启以便注入构建时间戳
@@ -47,11 +53,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.elleng.adbswitch"
+        applicationId = appId
         minSdk = 27
         targetSdk = 36
         versionCode = 8
-        versionName = "1.1.2"
+        versionName = appVersionName
         buildConfigField("long", "BUILD_TIME_MS", "${buildTimeMs}L")
 
         // 蒲公英备通道密钥：从仓库外 pgyer.properties 注入 BuildConfig，避免明文进源码/公开仓库。
@@ -109,16 +115,14 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
-    // 统一产物命名：包名-版本名-架构-构建类型（如 com.elleng.adbswitch-1.0.0-universal-release.apk）。
-    // 架构段固定为 universal（本工程单包）；末段构建类型（release/debug）由 variant.name 决定，不写死。
-    applicationVariants.all {
-        val pkg = applicationId
-        val ver = versionName
-        val type = name
-        outputs.all {
-            if (this is com.android.build.gradle.internal.api.ApkVariantOutputImpl) {
-                outputFileName = "${pkg}-${ver}-universal-${type}.apk"
-            }
+}
+
+// 统一产物命名：包名-版本名-架构-构建类型（如 com.elleng.adbswitch-1.0.0-universal-release.apk）。
+// AGP 9 移除了 applicationVariants，改用新 Variant API；outputFileName 是 9.4.1 起公开的 Property。
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("$appId-$appVersionName-universal-${variant.name}.apk")
         }
     }
 }
@@ -137,6 +141,13 @@ dependencies {
     implementation("androidx.preference:preference:1.2.1")
     // 标准下拉刷新控件（替代自研的下拉刷新轮子）；1.1.0 已在本机 Gradle 缓存，可离线构建
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+
+    // MIUIX 主题（v0.9.4）：Android-only 用 -android 工件；MIUIX Scaffold 内部自带弹层宿主。
+    // 仅 MIUIX 主题页使用这些依赖，Material 主题仍走原生 View，不受影响。
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
+    implementation("androidx.activity:activity-compose:1.13.0")
 
     // §3.5：纯逻辑单测护栏（仅 test 源集，不影响 release 产物）
     testImplementation("junit:junit:4.13.2")

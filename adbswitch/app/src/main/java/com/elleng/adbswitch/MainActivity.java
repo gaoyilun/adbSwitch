@@ -218,6 +218,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 主题路由：MIUIX 模式下 Material 页只做转发，不再构建原生 Preference 界面。
+        // 转发保留原 action/data/extras，快捷方式、磁贴设置入口和通知「应用设置」入口语义不变。
+        if (forwardToThemeActivity(getIntent())) {
+            return;
+        }
         setContentView(R.layout.activity_main);
         setupToolbar();
         LinkagePrefs.migrate(this);
@@ -326,9 +331,31 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (forwardToThemeActivity(intent)) {
+            return;
+        }
         if (!handleEntry(intent)) {
             showSettings();
         }
+    }
+
+    /** MIUIX 主题下把入口 intent 原样转给 Compose Activity；Material 主题返回 false 不处理。 */
+    private boolean forwardToThemeActivity(Intent in) {
+        if (!ThemePrefs.useMiuix(this) || in == null) {
+            return false;
+        }
+        Intent forward = new Intent(this, MiuixMainActivity.class);
+        if (in.getAction() != null) {
+            forward.setAction(in.getAction());
+        }
+        if (in.getData() != null) {
+            forward.setData(in.getData());
+        }
+        forward.putExtras(in);
+        forward.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(forward);
+        finish();
+        return true;
     }
 
     /**
@@ -628,6 +655,33 @@ public class MainActivity extends AppCompatActivity {
         }
         // 关于行默认显示当前版本号（有已知可更新版本时改成「版本 可更新最新版」）
         updateCheck.refreshAboutSummary();
+        // 界面主题：Material 是默认；选 MIUIX 后保存偏好并重建本 Activity，入口路由到 Compose 页面。
+        Preference uiThemePref = pref("uiTheme");
+        if (uiThemePref != null) {
+            uiThemePref.setSummary(ThemePrefs.useMiuix(this)
+                    ? R.string.ui_theme_sum_miuix : R.string.ui_theme_sum);
+            uiThemePref.setOnPreferenceClickListener(p -> {
+                int cur = ThemePrefs.useMiuix(this) ? 1 : 0;
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.ui_theme_choose)
+                        .setSingleChoiceItems(new CharSequence[]{
+                                        getString(R.string.ui_theme_material),
+                                        getString(R.string.ui_theme_miuix)},
+                                cur,
+                                (d, which) -> {
+                                    String selected = which == 1 ? ThemePrefs.MIUIX : ThemePrefs.MATERIAL;
+                                    boolean changed = !selected.equals(ThemePrefs.current(this));
+                                    d.dismiss();
+                                    if (changed) {
+                                        ThemePrefs.save(this, selected);
+                                        recreate();
+                                    }
+                                })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+                return true;
+            });
+        }
         // 双模式授权：模式选择 + 授权状态已合并为同一项。点击整行 = 打开模式选择对话框
         authPref = pref("auth");
         if (authPref != null) {
