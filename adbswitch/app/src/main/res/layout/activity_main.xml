@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Material 3 主界面骨架：
-     AppBarLayout + MaterialToolbar 顶栏（动态 surface 底，替代 framework ActionBar），
+     AppBarLayout + MaterialToolbar 顶栏（动态 primary 底，替代 framework ActionBar），
      下方 FragmentContainerView 承载 PreferenceFragmentCompat（设置列表）。
      fitsSystemWindows + statusBarForeground：Android 15+ 强制 edge-to-edge 后，
      系统不再自动为内容避让状态栏（旧 framework ActionBar 由系统容器处理 insets），
      AppBarLayout 需自行消费状态栏 inset，否则标题会顶进状态栏区域。
-     背景与状态栏前景均取 ?attr/colorSurface（动态），随壁纸变化且三者同色。 -->
+     背景与状态栏前景均取 ?attr/colorPrimary（动态），随壁纸变化且两者同色。
+     顶栏固定使用强调色（?attr/colorPrimary）填充，不再随滚动变色：
+     浅色/深色模式都由主题色角色自动适配，文字用 ?attr/colorOnPrimary（浅色模式即纯白，
+     深色模式下 primary 变浅、文字自动转为深色，保证可读）。 -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -16,10 +19,12 @@
         android:id="@+id/appbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurface"
+        android:background="?attr/colorPrimary"
         android:fitsSystemWindows="true"
-        app:statusBarForeground="?attr/colorSurface"
-        app:elevation="0dp">
+        android:stateListAnimator="@null"
+        app:statusBarForeground="?attr/colorPrimary"
+        app:elevation="0dp"
+        app:liftOnScroll="false">
 
         <!-- 高度自适应：标题+副标题两行需要超过 actionBarSize 的空间，
              固定 actionBarSize 会把两行挤在一起 -->
@@ -29,7 +34,9 @@
             android:layout_height="wrap_content"
             android:minHeight="?attr/actionBarSize"
             app:titleTextAppearance="@style/AdbToolbarTitle"
-            app:subtitleTextAppearance="@style/AdbToolbarSubtitle" />
+            app:subtitleTextAppearance="@style/AdbToolbarSubtitle"
+            app:titleTextColor="?attr/colorOnPrimary"
+            app:subtitleTextColor="?attr/colorOnPrimary" />
 
     </com.google.android.material.appbar.AppBarLayout>
 

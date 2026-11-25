@@ -130,7 +130,7 @@ public final class ManageItemsDialog {
         /** 按当前默认快捷应用设置计算槽位 */
         void updateSlotLimit(boolean launchInMenu) {
             boolean occupies = launchInMenu && pkg != null && !pkg.isEmpty();
-            maxShortcutItems = 4 - 1 - (occupies ? 1 : 0);
+            maxShortcutItems = ManageItemsLogic.maxShortcutSlots(launchInMenu, occupies);
             refreshShortcutFull();
         }
 
@@ -138,9 +138,9 @@ public final class ManageItemsDialog {
         void refreshShortcutFull() {
             int n = 0;
             for (SwitchItem it : SwitchItem.values()) {
-                if (it.supported()
-                        && Boolean.TRUE.equals(shownMap.get(it))
-                        && Boolean.TRUE.equals(shortcutMap.get(it))) {
+                if (ManageItemsLogic.occupiesShortcutSlot(it.supported(),
+                        Boolean.TRUE.equals(shownMap.get(it)),
+                        Boolean.TRUE.equals(shortcutMap.get(it)))) {
                     n++;
                 }
             }

@@ -2,7 +2,7 @@ import java.util.Properties
 
 // 统一产物命名与新 Variant API 共用，避免 AGP 9 移除 applicationVariants 后两处值分叉。
 val appId = "com.elleng.adbswitch"
-val appVersionName = "1.1.2"
+val appVersionName = "1.1.3"
 
 plugins {
     id("com.android.application")
@@ -56,7 +56,7 @@ android {
         applicationId = appId
         minSdk = 27
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = appVersionName
         buildConfigField("long", "BUILD_TIME_MS", "${buildTimeMs}L")
 

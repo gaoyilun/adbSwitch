@@ -463,10 +463,24 @@ final class LinkageController {
      * @param pkg 要创建快捷方式的联动应用包名（每个 app 的桌面图标各不相同，故意图里携带包名）
      */
     void createDesktopShortcutFor(String pkg) {
+        createDesktopShortcut(activity, pkg);
+    }
+
+    /**
+     * 创建「桌面快捷方式」的静态入口：MIUIX 与 Material 两条主题路径共用同一套逻辑
+     * （图标 = 目标应用图标 + 本 App 角标，钉选结果走 {@link PinShortcutReceiver} 回执）。
+     */
+    static void createDesktopShortcut(android.app.Activity activity, String pkg) {
         if (pkg == null || pkg.isEmpty()) {
             return; // 行点击传入的包名恒非空（缺包名场景已废弃），此守卫只防编程错误
         }
-        CharSequence label = getApplicationLabel(pkg);
+        CharSequence label;
+        try {
+            label = activity.getPackageManager().getApplicationLabel(
+                    activity.getPackageManager().getApplicationInfo(pkg, 0));
+        } catch (Throwable t) {
+            label = pkg;
+        }
         // 关键：快捷方式必须先打开「本 App」，由 App 关掉调试再联动启动目标应用，
         // 而不是直接拉起目标 app（那样会绕过关调试的联动逻辑，等于什么都不做）。
         // 用显式 Intent 指向 MainActivity + 自定义 action，并把包名带进去，
@@ -475,10 +489,10 @@ final class LinkageController {
         launch.setAction(MainActivity.ACTION_DESKTOP_LINKAGE);
         launch.putExtra(MainActivity.EXTRA_LINKAGE_PKG, pkg);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        Bitmap icon = badgedShortcutIcon(pkg);
+        Bitmap icon = badgedShortcutIcon(activity, pkg);
 
-        // Android 8+（minSdk=27 必满足）优先用 LauncherApps 钉选（现代 launcher 才支持），失败再回退老广播
-        if (requestPinShortcut(label, launch, icon)) {
+        // Android 8+（minSdk=27 必满足）优先用 ShortcutManager 钉选（现代 launcher 才支持），失败再回退老广播
+        if (requestPinShortcut(activity, label, launch, icon)) {
             // 真实结果由回调给（PinShortcutReceiver）：钉上才提示「已创建」，
             // 用户取消 / 被 ROM 吞掉则超时兜底提示「未创建」。这里不再发「已请求」这类无结果提示。
             return;
@@ -503,7 +517,8 @@ final class LinkageController {
     /** Android 8+：用 ShortcutManager.requestPinShortcut 把联动应用钉选为桌面图标
      *  （区别于 shortcuts.xml 里的长按菜单「Shortcut」，这里生成的是真实桌面图标），
      *  返回是否成功发出请求。 */
-    private boolean requestPinShortcut(CharSequence label, Intent launch, Bitmap icon) {
+    private static boolean requestPinShortcut(android.app.Activity activity, CharSequence label,
+                                              Intent launch, Bitmap icon) {
         ShortcutManager sm = (ShortcutManager) activity.getSystemService(Context.SHORTCUT_SERVICE);
         if (sm == null || !sm.isRequestPinShortcutSupported()) {
             return false;
@@ -541,7 +556,7 @@ final class LinkageController {
      * 生成「联动应用图标 + 本 App 角标」的合成位图，避免桌面快捷方式图标与原 App 图标混淆。
      * 底层为联动应用图标，右下角叠加本 App 的小图标（白底圆），示意「由本 App 创建」。
      */
-    private Bitmap badgedShortcutIcon(String pkg) {
+    private static Bitmap badgedShortcutIcon(android.app.Activity activity, String pkg) {
         int size = Math.max(1, (int) (48 * activity.getResources().getDisplayMetrics().density));
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);

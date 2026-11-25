@@ -52,7 +52,7 @@ public final class SwitchConfig {
     }
 
     /** 原始跟随值（不带隐藏守卫）：供管理弹窗初始化，重新显示时恢复原设置 */
-    static boolean rawFollow(Context ctx, SwitchItem item) {
+    public static boolean rawFollow(Context ctx, SwitchItem item) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return sp.getBoolean(PREFIX_FOLLOW + item.id, defaultFollow(item));
     }
@@ -63,7 +63,7 @@ public final class SwitchConfig {
     }
 
     /** 原始快捷菜单值（不带隐藏守卫）：供管理弹窗初始化，重新显示时恢复原设置 */
-    static boolean rawShortcut(Context ctx, SwitchItem item) {
+    public static boolean rawShortcut(Context ctx, SwitchItem item) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return sp.getBoolean(PREFIX_SHORTCUT + item.id, defaultShortcut(item));
     }

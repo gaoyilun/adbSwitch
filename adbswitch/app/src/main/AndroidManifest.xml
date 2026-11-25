@@ -75,7 +75,7 @@
             android:exported="false"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/AppTheme.Miuix" />
 
         <!-- shortcut「一键开关」中转页：无界面（NoDisplay）完成切换后立即结束，
              不再闪现主设置页。声明必须挂在 application 直下、exported 供 launcher 拉起。

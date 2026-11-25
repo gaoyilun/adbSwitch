@@ -66,6 +66,15 @@ class MiuixAppState(val activity: ComponentActivity) {
     private var lastShizukuRequestAt = 0L
     var authNotice by mutableStateOf<String?>(null)
 
+    /**
+     * 首帧初始化是否已完成（[attach] 已跑完）。
+     *
+     * 入口 Intent 只在就绪后才处理：状态未初始化时（刚组合完、监听还没注册）
+     * 处理入口会拿到「授权未探测 / 状态未刷新」的中间态去跑联动，结果不可预期。
+     */
+    var entryReady = false
+        private set
+
     var killUserDisabled by mutableStateOf(cfg.getBoolean("kill_before_open_user_disabled", false))
     var killEnabled by mutableStateOf(false)
     var killChecked by mutableStateOf(true)
@@ -167,18 +176,12 @@ class MiuixAppState(val activity: ComponentActivity) {
             SwitchItem.A11Y -> {
                 val pending = DebugController.a11yRestorePending(app)
                 when {
-                    pending > 0 -> {
-                        scheduleA11yRecheck()
+                    pending > 0 ->
                         str(R.string.a11y_restore_pending, pending) to R.color.error
-                    }
-                    s.a11yCount > 0 -> {
-                        a11yRecheckCount = 0
+                    s.a11yCount > 0 ->
                         str(R.string.a11y_on, s.a11yCount) to R.color.stateOn
-                    }
-                    else -> {
-                        a11yRecheckCount = 0
+                    else ->
                         str(R.string.a11y_off) to R.color.stateOff
-                    }
                 }
             }
         }
@@ -191,6 +194,13 @@ class MiuixAppState(val activity: ComponentActivity) {
                     && (!followed.contains(item) || subShown)
         }
     }
+
+    /**
+     * 全部「显示中」的项（忽略折叠态）。UI 用它遍历、再对跟随主开关的项做
+     * 展开/收起动画——直接按 visibleItems 渲染的话，折叠时整行会被摘掉、没有过渡。
+     */
+    fun shownItems(): List<SwitchItem> =
+        SwitchConfig.getOrder(app).filter { it.supported() && SwitchConfig.isShown(app, it) }
 
     fun showLiveUpdate(): Boolean = Build.VERSION.SDK_INT >= 36 && notifyOn
 
@@ -289,6 +299,9 @@ class MiuixAppState(val activity: ComponentActivity) {
             DebugController.recheckA11yRestore(app) { refresh(DebugController.read(app)) }
         }
         maybeCleanUninstalled()
+        // 首帧就绪：此后到达的入口 Intent 由 Activity 直接交给 handleEntry 处理，
+        // 不再依赖这里消费（attach 不会因 onNewIntent 重跑）。
+        entryReady = true
         (activity as? MiuixMainActivity)?.consumePendingEntry()?.let { handleEntry(it) }
 
         return {
@@ -313,6 +326,13 @@ class MiuixAppState(val activity: ComponentActivity) {
     /** 从后台返回：强制重测授权 + 作废状态缓存（与 MainActivity.onResume 同口径）。 */
     fun onHostResumed() {
         if (!activity.isFinishing && !activity.isDestroyed) {
+            // 回到前台是一次全新观察窗口：先重置无障碍懒复核配额并清掉待执行的复核，
+            // 否则上次会话用完两次机会后，用户到系统设置手动修好再回来也永远不再重核。
+            // 顺序要紧：必须在 refresh() 之前重置 —— refresh() 里的「有待办则排复核」
+            // 会被这里的清理取消掉。
+            a11yRecheckCount = 0
+            a11yRecheckScheduled = false
+            handler.removeCallbacks(a11yRecheckRun)
             AuthCoordinator.resetSession()
             checkAuth(true)
             DebugController.invalidateAndRefresh(app)
@@ -351,13 +371,23 @@ class MiuixAppState(val activity: ComponentActivity) {
         subShown = actual.anyOn(SwitchConfig.followedItems(app)) && (manualExpanded ?: true)
         updateKillState()
         maybeToastA11yRestore()
+        // 无障碍「仍需手动开启」的懒复核：调度放在这里（状态变更的唯一入口），
+        // 不放在摘要 getter 里 —— 组合期读摘要带副作用会导致重组不安全、也不好测。
+        if (DebugController.a11yRestorePending(app) > 0) {
+            scheduleA11yRecheck()
+        } else {
+            a11yRecheckCount = 0 // 无待办：重置复核配额，日后真出待办还能再重核
+        }
         ToggleShortcuts.markDirty(app)
     }
 
     fun toggleExpanded() {
-        if (!current.anyOn(SwitchConfig.followedItems(app))) return
+        val followed = SwitchConfig.followedItems(app)
+        if (!current.anyOn(followed)) return // 关闭态强制保持折叠
+        // 原来写死 subShown = true，只会展开不能收起；与 Material 的 toggleExpanded 对齐：
+        // 用 manualExpanded 记录用户意图，并立即反映到 subShown（不靠后续 refresh 兜底）。
         manualExpanded = !subShown
-        subShown = true
+        subShown = current.anyOn(followed) && (manualExpanded ?: true)
     }
 
     // —— 写入 ——
@@ -383,10 +413,7 @@ class MiuixAppState(val activity: ComponentActivity) {
                 }
                 if (on) AdbToggleService.stop(app) else AdbToggleService.syncCloseNotification(app)
             } else if (!confirmA11yHidden(reason)) {
-                privileged = false
-                AuthCoordinator.resetSession()
-                applyRootState()
-                handleWriteFailure(reason)
+                handleMasterWriteFailure(reason)
             }
             refresh(s)
         })
@@ -399,13 +426,25 @@ class MiuixAppState(val activity: ComponentActivity) {
                 if (s != null && DebugController.masterAnyOn(app, s)) AdbToggleService.stop(app)
                 else AdbToggleService.syncCloseNotification(app)
             } else if (!confirmA11yHidden(reason)) {
-                privileged = false
-                AuthCoordinator.resetSession()
-                applyRootState()
-                handleWriteFailure(reason)
+                handleMasterWriteFailure(reason)
             }
             refresh(s)
         })
+    }
+
+    /**
+     * 主开关写入失败的统一收口。
+     *
+     * 「写入被系统丢弃」不是授权问题：命令执行成功了，是 ROM 把这一条静默吞掉了。
+     * 此时把界面标成「未授权」会误导用户去重新授权，只如实提示「写入未生效」即可。
+     */
+    private fun handleMasterWriteFailure(reason: Int) {
+        if (reason != RootUtil.REASON_WRITE_DROPPED) {
+            privileged = false
+            AuthCoordinator.resetSession()
+            applyRootState()
+        }
+        handleWriteFailure(reason)
     }
 
     fun onSubChange(item: SwitchItem, want: Boolean) {
@@ -427,7 +466,9 @@ class MiuixAppState(val activity: ComponentActivity) {
                         AuthCoordinator.resetSession()
                         handleWriteFailure(reason)
                     }
-                } else if (s == null || !s.isOn(item)) {
+                } else if (s == null || s.isOn(item) != want) {
+                    // 判据必须是「实际态 != 目标态」，不能写成 !s.isOn(item)：
+                    // 关闭成功后 isOn 为 false，!isOn 恒为 true —— 关得越成功越会误报「写入未生效」。
                     toast(R.string.toast_write_not_effective)
                 }
                 refresh(s)
@@ -444,7 +485,7 @@ class MiuixAppState(val activity: ComponentActivity) {
             if (!ok) {
                 AuthCoordinator.resetSession()
                 handleWriteFailure(reason)
-            } else if (s == null || !s.isOn(item)) {
+            } else if (s == null || s.isOn(item) != want) {
                 toast(R.string.toast_write_not_effective)
             } else if (item == SwitchItem.DEV && !want) {
                 toast(R.string.toast_devopts_hidden, true)
@@ -463,7 +504,7 @@ class MiuixAppState(val activity: ComponentActivity) {
                     AuthCoordinator.resetSession()
                     handleWriteFailure(reason)
                 }
-            } else if (s == null || !s.isOn(SwitchItem.A11Y)) {
+            } else if (s == null || s.isOn(SwitchItem.A11Y) != want) {
                 toast(R.string.toast_write_not_effective)
             }
             refresh(s)
@@ -604,6 +645,17 @@ class MiuixAppState(val activity: ComponentActivity) {
             && !AuthManager.hasWriteSecureSettings(app)) {
             showAuthNotice(str(R.string.toast_wss_no_perm))
         }
+    }
+
+    /**
+     * WSS 弹窗的唯一关闭出口（点外部 / 返回 / 取消按钮都走这里）。
+     *
+     * 只置 `dialog = NONE` 会让用户关掉弹窗后底部「重试」提示不再出现，
+     * 只能再从授权模式行进去 —— 与「任何关闭路径都恢复入口」的约定不一致。
+     */
+    fun closeWssDialog() {
+        dialog = MuDialog.NONE
+        restoreAuthNoticeIfNeeded()
     }
 
     fun requestShizukuPermission(force: Boolean) {
@@ -840,27 +892,10 @@ class MiuixAppState(val activity: ComponentActivity) {
             toast(R.string.auth_need_grant)
             return
         }
-        try {
-            val sm = app.getSystemService(Context.SHORTCUT_SERVICE) as ShortcutManager
-            if (!sm.isRequestPinShortcutSupported) {
-                toast(R.string.create_shortcut_fail, true)
-                return
-            }
-            val launch = Intent(app, MainActivity::class.java)
-            launch.action = MainActivity.ACTION_DESKTOP_LINKAGE
-            launch.putExtra(MainActivity.EXTRA_LINKAGE_PKG, pkg)
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            val info = android.content.pm.ShortcutInfo.Builder(app, "desktop_linkage_${System.currentTimeMillis()}")
-                .setShortLabel(labelFor(pkg))
-                .setIntent(launch)
-                .setIcon(android.graphics.drawable.Icon.createWithResource(app, R.mipmap.ic_launcher))
-                .build()
-            val accepted = sm.requestPinShortcut(info, null)
-            toast(if (accepted) R.string.create_shortcut_done else R.string.create_shortcut_fail, true)
-        } catch (t: Throwable) {
-            android.util.Log.w("AdbSwitch", "pin shortcut failed", t)
-            toast(R.string.create_shortcut_fail, true)
-        }
+        // 复用与 Material 主题同一套逻辑：图标 = 目标应用图标 + 本 App 角标，
+        // 钉选结果走 PinShortcutReceiver 回执（此前这里自己拼 ShortcutInfo，
+        // 图标误用了本 App 图标，导致桌面快捷方式全变成「调试开关」的图标）。
+        LinkageController.createDesktopShortcut(activity, pkg)
     }
 
     // —— 入口 intent ——
@@ -1011,6 +1046,7 @@ class MiuixAppState(val activity: ComponentActivity) {
     }
 
     private var updateInFlight = false
+
     private fun autoCheck() {
         if (updateInFlight) return
         updateInFlight = true
@@ -1145,4 +1181,5 @@ class MiuixAppState(val activity: ComponentActivity) {
         bytes < 1024 * 1024 -> String.format(Locale.getDefault(), "%d KB", bytes / 1024)
         else -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
     }
+
 }

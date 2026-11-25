@@ -3,6 +3,13 @@
 package com.elleng.adbswitch
 
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,8 +34,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +75,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -90,6 +100,7 @@ import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.basic.Check
+import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -136,7 +147,7 @@ fun MiuixApp(state: MiuixAppState) {
     ) { innerPadding ->
         val listState = rememberLazyListState()
         val contentPadding = PaddingValues(
-            top = innerPadding.calculateTopPadding(),
+            top = innerPadding.calculateTopPadding() + 8.dp,
             bottom = 16.dp + if (state.authNotice != null) 56.dp else 0.dp,
         )
         Box(Modifier.fillMaxSize()) {
@@ -147,7 +158,7 @@ fun MiuixApp(state: MiuixAppState) {
             ) {
                 item(key = "debug") {
                     // 首个分组不设标题（MIUI 惯例），卡片直接顶到顶栏下方。
-                    Card(Modifier.padding(horizontal = 12.dp)) {
+                    Card(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                         val master = state.masterSummary()
                         AlignedSwitchRow(
                             title = stringResource(R.string.master_title),
@@ -155,50 +166,71 @@ fun MiuixApp(state: MiuixAppState) {
                             checked = state.current.anyOn(SwitchConfig.followedItems(state.activity)),
                             enabled = state.privileged && !state.busy,
                             onCheckedChange = { state.onMasterChange(it) },
-                            startAction = { StatusDot(master.second) },
+                            startAction = { LeadingSlot { StatusDot(master.second) } },
                             trailing = {
+                                // 箭头旋转加过渡，与下方子项的展开/收起动画同步
+                                val rotation by animateFloatAsState(
+                                    targetValue = if (state.subShown) 90f else 270f,
+                                    animationSpec = tween(220),
+                                    label = "master-chevron",
+                                )
                                 IconButton(onClick = { state.toggleExpanded() }) {
                                     Icon(
                                         MiuixIcons.Basic.ArrowRight,
                                         contentDescription = stringResource(R.string.master_collapse_desc),
-                                        modifier = Modifier.rotate(
-                                            if (state.subShown) 90f else 270f
-                                        ),
+                                        modifier = Modifier.rotate(rotation),
                                     )
                                 }
                             },
                         )
-                        for (item in state.visibleItems()) {
+                        val followed = SwitchConfig.followedItems(state.activity)
+                        for (item in state.shownItems()) {
                             val summary = state.subSummary(item)
-                            AlignedSwitchRow(
-                                title = stringResource(subTitleRes(item)),
-                                summary = summary.first,
-                                checked = when (item) {
-                                    SwitchItem.USB -> state.current.usb
-                                    SwitchItem.WIRELESS -> state.current.wireless
-                                    SwitchItem.DEV -> state.current.dev
-                                    SwitchItem.A11Y -> state.current.a11yCount > 0
-                                },
-                                // 未授权时整行仍可点（进系统设置），由 onSubChange 分流，
-                                // 不能把整行置灰——原 NavSwitchPreference 也是这个口径。
-                                enabled = true,
-                                onCheckedChange = { state.onSubChange(item, it) },
-                                startAction = { StatusDot(summary.second) },
-                                trailing = {
-                                    IconButton(onClick = { state.navigate(navTargetOf(item)) }) {
-                                        Icon(MiuixIcons.Basic.ArrowRight,
-                                            contentDescription = stringResource(R.string.nav_chevron_desc))
-                                    }
-                                },
-                            )
+                            val rowVisible = !followed.contains(item) || state.subShown
+                            AnimatedVisibility(
+                                visible = rowVisible,
+                                enter = expandVertically(
+                                    animationSpec = tween(220), expandFrom = Alignment.Top) +
+                                        fadeIn(animationSpec = tween(180)),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(200), shrinkTowards = Alignment.Top) +
+                                        fadeOut(animationSpec = tween(120)),
+                            ) {
+                                AlignedSwitchRow(
+                                    title = stringResource(subTitleRes(item)),
+                                    summary = summary.first,
+                                    checked = when (item) {
+                                        SwitchItem.USB -> state.current.usb
+                                        SwitchItem.WIRELESS -> state.current.wireless
+                                        SwitchItem.DEV -> state.current.dev
+                                        SwitchItem.A11Y -> state.current.a11yCount > 0
+                                    },
+                                    // 未授权时整行仍可点（进系统设置），由 onSubChange 分流，
+                                    // 不能把整行置灰——原 NavSwitchPreference 也是这个口径。
+                                    enabled = true,
+                                    onCheckedChange = { state.onSubChange(item, it) },
+                                    startAction = { LeadingSlot { StatusDot(summary.second) } },
+                                    trailing = {
+                                        IconButton(onClick = { state.navigate(navTargetOf(item)) }) {
+                                            Icon(MiuixIcons.Basic.ArrowRight,
+                                                contentDescription = stringResource(R.string.nav_chevron_desc))
+                                        }
+                                    },
+                                )
+                            }
                         }
                         AlignedArrowRow(
                             title = stringResource(R.string.manage_items_title),
                             summary = stringResource(R.string.manage_items_sum),
                             onClick = { state.dialog = MuDialog.MANAGE_ITEMS },
                             startAction = {
-                                Icon(MiuixIcons.Basic.ArrowRight,
-                                    contentDescription = null, modifier = Modifier.rotate(90f))
+                                // 编辑语义用铅笔图标（向下箭头容易被误读为展开）
+                                LeadingSlot {
+                                    Icon(MiuixIcons.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+                                }
                             },
                         )
                     }
@@ -206,7 +238,7 @@ fun MiuixApp(state: MiuixAppState) {
 
                 item(key = "linkage") {
                     SmallTitle(text = stringResource(R.string.card_linkage_title))
-                    Card(Modifier.padding(horizontal = 12.dp)) {
+                    Card(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                         AlignedSwitchRow(
                             title = stringResource(R.string.linkage_switch),
                             summary = stringResource(R.string.linkage_sum),
@@ -263,7 +295,7 @@ fun MiuixApp(state: MiuixAppState) {
 
                 item(key = "notify") {
                     SmallTitle(text = stringResource(R.string.card_notify_title))
-                    Card(Modifier.padding(horizontal = 12.dp)) {
+                    Card(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                         AlignedSwitchRow(
                             title = stringResource(R.string.btn_temp_close),
                             summary = stringResource(R.string.temp_close_sum),
@@ -282,7 +314,7 @@ fun MiuixApp(state: MiuixAppState) {
 
                 item(key = "settings") {
                     SmallTitle(text = stringResource(R.string.card_settings_title))
-                    Card(Modifier.padding(horizontal = 12.dp)) {
+                    Card(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                         val auth = state.authSummary()
                         AlignedArrowRow(
                             title = stringResource(R.string.auth_mode_title),
@@ -305,7 +337,6 @@ fun MiuixApp(state: MiuixAppState) {
                             onClick = { state.dialog = MuDialog.ABOUT },
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
             }
             VerticalScrollBar(
@@ -317,6 +348,13 @@ fun MiuixApp(state: MiuixAppState) {
 
         AllDialogs(state)
     }
+}
+
+/** 统一的前置图标槽位（24dp）：调试卡片每行的状态圆点/编辑图标都居中放进来，
+ *  保证文字起点一致、图标中心落在同一条中线上。 */
+@Composable
+private fun LeadingSlot(content: @Composable () -> Unit) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
@@ -341,6 +379,9 @@ private fun AlignedRow(
     enabled: Boolean = true,
     titleColor: Color? = null,
     summaryColor: Color? = null,
+    minHeight: androidx.compose.ui.unit.Dp = 56.dp,
+    verticalPadding: androidx.compose.ui.unit.Dp = 12.dp,
+    titleFontSize: androidx.compose.ui.unit.TextUnit = MiuixTheme.textStyles.headline1.fontSize,
     startAction: (@Composable () -> Unit)? = null,
     endAction: (@Composable RowScope.() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
@@ -355,10 +396,10 @@ private fun AlignedRow(
     else MiuixTheme.colorScheme.disabledOnSecondaryVariant
     Row(
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = minHeight)
             .fillMaxWidth()
             .then(clickableModifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (startAction != null) {
@@ -368,7 +409,7 @@ private fun AlignedRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                fontSize = titleFontSize,
                 fontWeight = FontWeight.Medium,
                 color = tColor,
             )
@@ -541,10 +582,7 @@ private fun AllDialogs(state: MiuixAppState) {
     OverlayDialog(
         show = state.dialog == MuDialog.WSS,
         title = stringResource(R.string.auth_bootstrap_title),
-        onDismissRequest = {
-            state.dialog = MuDialog.NONE
-            state.restoreAuthNoticeIfNeeded()
-        },
+        onDismissRequest = { state.closeWssDialog() },
     ) { WssDialogContent(state) }
     OverlayDialog(
         show = state.dialog == MuDialog.APP_PICKER,
@@ -569,7 +607,10 @@ private fun AllDialogs(state: MiuixAppState) {
     OverlayDialog(
         show = state.dialog == MuDialog.UPDATE,
         title = stringResource(R.string.update_found, state.updateInfo?.versionName.orEmpty()),
-        onDismissRequest = { state.dialog = MuDialog.NONE },
+        // 强制更新不允许点外部 / 返回关闭（与 Material 的 setCancelable(!mandatory) 同口径）
+        onDismissRequest = {
+            if (state.updateInfo?.mandatory != true) state.dialog = MuDialog.NONE
+        },
     ) { UpdateContent(state) }
     ConfirmDialog(
         shown = state.dialog == MuDialog.A11Y_CONFIRM,
@@ -606,6 +647,22 @@ private fun AllDialogs(state: MiuixAppState) {
     )
 }
 
+/** 确定类按钮：统一用主题强调色（primary），与普通灰底按钮区分。 */
+@Composable
+private fun PrimaryButton(
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColorsPrimary(),
+    ) { Text(text) }
+}
+
 /** 弹窗按钮区的统一版式：主按钮实心，次按钮文字样式，按钮之间留 8dp 呼吸间距。 */
 @Composable
 private fun DialogButtons(
@@ -616,16 +673,15 @@ private fun DialogButtons(
     onNegative: (() -> Unit)? = null,
 ) {
     Spacer(Modifier.height(12.dp))
-    Button(onClick = onPositive, enabled = positiveEnabled, modifier = Modifier.fillMaxWidth()) {
-        Text(positive)
-    }
+    PrimaryButton(text = positive, enabled = positiveEnabled, modifier = Modifier.fillMaxWidth(),
+        onClick = onPositive)
     if (negative != null) {
         Spacer(Modifier.height(8.dp))
         TextButton(text = negative, onClick = { onNegative?.invoke() }, modifier = Modifier.fillMaxWidth())
     }
 }
 
-/** 单行双按钮版式：取消居左（文字样式），确定居右（实心强调）。 */
+/** 单行双按钮版式：取消居左（文字样式），确定居右（强调色实心）。 */
 @Composable
 private fun InlineDialogButtons(
     positive: String,
@@ -637,9 +693,8 @@ private fun InlineDialogButtons(
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(text = negative, onClick = onNegative, modifier = Modifier.weight(1f))
-        Button(onClick = onPositive, enabled = positiveEnabled, modifier = Modifier.weight(1f)) {
-            Text(positive)
-        }
+        PrimaryButton(text = positive, enabled = positiveEnabled, modifier = Modifier.weight(1f),
+            onClick = onPositive)
     }
 }
 
@@ -713,22 +768,25 @@ private fun WssDialogContent(state: MiuixAppState) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     Text(text = AuthManager.grantCommand(state.activity), style = MiuixTheme.textStyles.main)
     Spacer(Modifier.height(12.dp))
-    // 强调（实心）只留给主操作「通过 root 授权」，其余均为次级文字按钮。
-    Button(onClick = { state.dialog = MuDialog.NONE; state.runGrantAsync(false) },
+    // 本弹窗刻意不用强调色：两条授权路径（root / Shizuku）权重相同，都是普通实心按钮。
+    // 三个会关闭弹窗的动作都走 closeWssDialog()：关闭后按当前授权状态恢复底部「重试」提示，
+    // 与 Material 的 onDismiss 回调同一口径（代跑失败时弹窗会再弹回来）。
+    Button(onClick = { state.closeWssDialog(); state.runGrantAsync(false) },
         modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.auth_bootstrap_via_root))
     }
     Spacer(Modifier.height(8.dp))
-    TextButton(text = stringResource(R.string.auth_bootstrap_via_shizuku),
+    Button(onClick = { state.closeWssDialog(); state.grantWssViaShizuku() },
         enabled = com.elleng.adbswitch.util.ShizukuUtil.running(),
-        onClick = { state.dialog = MuDialog.NONE; state.grantWssViaShizuku() },
-        modifier = Modifier.fillMaxWidth())
+        modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.auth_bootstrap_via_shizuku))
+    }
     Spacer(Modifier.height(8.dp))
     TextButton(text = stringResource(R.string.auth_bootstrap_copy),
         onClick = { state.copyGrantCommand() }, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
     TextButton(text = stringResource(android.R.string.cancel),
-        onClick = { state.dialog = MuDialog.NONE }, modifier = Modifier.fillMaxWidth())
+        onClick = { state.closeWssDialog() }, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -740,8 +798,10 @@ private fun AppPickerContent(state: MiuixAppState) {
     }
     var query by remember { mutableStateOf("") }
     val selected = remember { mutableStateListOf<String>().apply { addAll(state.apps) } }
+    Spacer(Modifier.height(10.dp)) // 标题 → 搜索框
     TextField(value = query, onValueChange = { query = it },
         label = stringResource(R.string.picker_hint), modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(12.dp)) // 搜索框 → 应用列表
     val loaded = entries
     // 列表区域固定高度：加载占位与加载完成后同高，避免弹窗高度跳变闪一下。
     if (loaded == null) {
@@ -754,14 +814,17 @@ private fun AppPickerContent(state: MiuixAppState) {
         }
         LazyColumn(Modifier.height(520.dp)) {
             items(filtered, key = { it.pkg }) { entry ->
-                BasicComponent(
+                // 紧凑行：行高比库默认行小一半左右，列表不再稀疏
+                AlignedRow(
                     title = entry.label,
                     summary = entry.pkg,
+                    minHeight = 48.dp,
+                    verticalPadding = 6.dp,
                     startAction = { AppIcon(entry.label, entry.icon, 32.dp) },
                     onClick = {
                         if (entry.pkg in selected) selected.remove(entry.pkg) else selected.add(entry.pkg)
                     },
-                    endActions = {
+                    endAction = {
                         Checkbox(state = androidx.compose.ui.state.ToggleableState(entry.pkg in selected), onClick = {
                             if (entry.pkg in selected) selected.remove(entry.pkg) else selected.add(entry.pkg)
                         })
@@ -785,18 +848,27 @@ private fun AppPickerContent(state: MiuixAppState) {
 private fun DefaultPickerContent(state: MiuixAppState) {
     val apps = remember { state.apps.toList() }
     // 无确认/取消按钮：点击即选中并关闭弹窗。
-    // 选中项用蓝色对勾、与其他弹窗一致放在左侧（图标之后、标题之前）。
+    // 行内三列并列且水平居中：对勾（固定槽位）→ 应用图标 → 名称/包名。
     LazyColumn(Modifier.heightIn(max = 520.dp)) {
         items(apps, key = { it }) { pkg ->
-            BasicComponent(
+            val selected = pkg == state.defaultApp
+            AlignedRow(
                 title = state.labelFor(pkg),
                 summary = pkg,
+                minHeight = 52.dp,
+                verticalPadding = 8.dp,
                 startAction = {
-                    AppIcon(state.labelFor(pkg), state.iconFor(pkg), 32.dp)
-                    if (pkg == state.defaultApp) {
-                        Spacer(Modifier.width(8.dp))
-                        Icon(MiuixIcons.Basic.Check, contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 固定 20dp 对勾槽位：未选中留空占位，保证每行三列同轴
+                        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                            if (selected) {
+                                Icon(MiuixIcons.Basic.Check, contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        AppIcon(state.labelFor(pkg), state.iconFor(pkg), 32.dp)
                     }
                 },
                 onClick = {
@@ -812,19 +884,27 @@ private fun DefaultPickerContent(state: MiuixAppState) {
 private fun ManageItemsContent(state: MiuixAppState) {
     val order = remember { mutableStateListOf<SwitchItem>().apply { addAll(SwitchConfig.getOrder(state.activity)) } }
     // 三项配置以 (shown, follow, shortcut) 存在对话框局部状态里，确认时一次性落盘。
+    // 草稿必须用 rawFollow / rawShortcut（原始值）初始化，不能用 followsMaster / usesShortcut：
+    // 后者对隐藏项恒返回 false，隐藏项重新显示并确认后，原来的跟随 / 快捷菜单配置会被覆盖掉
+    // （与 Material 的 ManageItemsDialog 同一口径）。
     val config = remember {
         mutableStateMapOf<SwitchItem, Triple<Boolean, Boolean, Boolean>>().apply {
             SwitchItem.values().forEach { item ->
                 put(item, Triple(
                     SwitchConfig.isShown(state.activity, item),
-                    SwitchConfig.followsMaster(state.activity, item),
-                    SwitchConfig.usesShortcut(state.activity, item),
+                    SwitchConfig.rawFollow(state.activity, item),
+                    SwitchConfig.rawShortcut(state.activity, item),
                 ))
             }
         }
     }
-    val maxShortcuts = 4 - 1 - if (state.launchInMenu && state.defaultApp.isNotEmpty()) 1 else 0
-    val shortcutCount = config.values.count { it.third }
+    val maxShortcuts = ManageItemsLogic.maxShortcutSlots(
+        state.launchInMenu, state.defaultApp.isNotEmpty())
+    // 槽位只算「真正会发布的项」：隐藏项保留的原值不占槽位，不支持的项也不占。
+    // 否则隐藏一个已勾选项目不会释放槽位，其他项目仍被错误地置灰。
+    val shortcutCount = config.count { (item, v) ->
+        ManageItemsLogic.occupiesShortcutSlot(item.supported(), v.first, v.third)
+    }
 
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
@@ -867,14 +947,18 @@ private fun ManageItemsContent(state: MiuixAppState) {
                 Modifier.zIndex(1f).graphicsLayer { translationY = dragOffset }
             } else Modifier
             Column(modifier = dragModifier) {
-                BasicComponent(
+                // 紧凑标题行：行高与上下内边距均减半，缩短与下方子开关行的间距
+                AlignedRow(
                     title = stringResource(subTitleRes(item)),
+                    summary = null,
+                    minHeight = 40.dp,
+                    verticalPadding = 4.dp,
                     startAction = {
                         Checkbox(state = androidx.compose.ui.state.ToggleableState(shown),
                             enabled = item.supported(),
                             onClick = { if (item.supported()) update { it.copy(first = !it.first) } })
                     },
-                    endActions = {
+                    endAction = {
                         // 拖拽柄：长按拖动排序（对应原 ItemTouchHelper 拖拽语义）
                         Box(
                             modifier = Modifier.size(40.dp).pointerInput(item) {
@@ -899,9 +983,9 @@ private fun ManageItemsContent(state: MiuixAppState) {
                         }
                     },
                 )
-                // 两个从属开关：小字号、合并到一行
+                // 两个从属开关：小字号、合并到一行，紧贴标题行
                 Row(
-                    modifier = Modifier.padding(start = 34.dp, end = 8.dp).height(36.dp),
+                    modifier = Modifier.padding(start = 34.dp, end = 8.dp).height(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -935,6 +1019,7 @@ private fun ManageItemsContent(state: MiuixAppState) {
             }
         }
     }
+    Spacer(Modifier.height(10.dp)) // 列表与按钮区之间留白
     InlineDialogButtons(
         positive = stringResource(R.string.picker_confirm),
         negative = stringResource(android.R.string.cancel),
@@ -1020,44 +1105,70 @@ private fun AboutContent(state: MiuixAppState) {
         TextButton(text = stringResource(R.string.about_info_desc),
             onClick = { state.openExternalUrl("https://github.com/gaoyilun/adbSwitch") },
             modifier = Modifier.weight(1f))
-        Button(onClick = { state.dialog = MuDialog.NONE }, modifier = Modifier.weight(1f)) {
-            Text(stringResource(android.R.string.ok))
-        }
+        PrimaryButton(text = stringResource(android.R.string.ok),
+            modifier = Modifier.weight(1f),
+            onClick = { state.dialog = MuDialog.NONE })
     }
 }
 
 @Composable
 private fun UpdateContent(state: MiuixAppState) {
     val info = state.updateInfo ?: return
-    if (info.notes.isNotBlank() && !state.updateDownloading) {
+    // 强制更新：不允许点外部 / 返回 / 取消按钮关闭（与 Material 的 setCancelable(!mandatory) 同口径）
+    val mandatory = info.mandatory
+    // 更新说明全程保持显示（下载中也可见）
+    if (info.notes.isNotBlank()) {
+        // 长更新日志要能滚动阅读：只给最大高度会被截断且读不到后面的内容
+        val notesScroll = rememberScrollState()
         Text(text = info.notes.trim(), style = MiuixTheme.textStyles.main,
-            modifier = Modifier.heightIn(max = 240.dp))
-        Spacer(Modifier.height(8.dp))
+            modifier = Modifier.heightIn(max = 240.dp).verticalScroll(notesScroll))
+        Spacer(Modifier.height(12.dp))
     }
     if (state.updateDownloading) {
         LinearProgressIndicator(progress = state.updateFraction, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
         Text(text = state.updateProgress, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     } else if (state.updateProgress.isNotEmpty()) {
         Text(text = state.updateProgress, color = MiuixTheme.colorScheme.error)
     }
+    Spacer(Modifier.height(14.dp))
     val direct = state.canDirectDownload(info)
+    val positiveLabel = stringResource(if (direct && !state.updateDownloading) R.string.update_now
+    else if (state.updateProgress.isNotEmpty()) R.string.update_retry else R.string.update_open_page)
     if (!info.fallbackUrl.isNullOrBlank()) {
-        TextButton(text = stringResource(R.string.update_backup), modifier = Modifier.fillMaxWidth(),
-            onClick = { state.openExternalUrl(info.fallbackUrl); state.dialog = MuDialog.NONE })
-        Spacer(Modifier.height(8.dp))
+        // 备用下载（文字样式）与立即更新（实心强调）同行
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(text = stringResource(R.string.update_backup),
+                onClick = { state.openExternalUrl(info.fallbackUrl); state.dialog = MuDialog.NONE },
+                modifier = Modifier.weight(1f))
+            PrimaryButton(text = positiveLabel, enabled = !state.updateDownloading,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    if (direct) state.startDownload()
+                    else {
+                        state.openExternalUrl(info.fallbackUrl ?: UpdateConfig.PGYER_PAGE_URL)
+                        state.dialog = MuDialog.NONE
+                    }
+                })
+        }
+        if (!mandatory) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(text = stringResource(android.R.string.cancel), modifier = Modifier.fillMaxWidth(),
+                onClick = { state.dialog = MuDialog.NONE })
+        }
+    } else {
+        DialogButtons(
+            positive = positiveLabel,
+            negative = if (mandatory) null else stringResource(android.R.string.cancel),
+            positiveEnabled = !state.updateDownloading,
+            onPositive = {
+                if (direct) state.startDownload()
+                else {
+                    state.openExternalUrl(info.fallbackUrl ?: UpdateConfig.PGYER_PAGE_URL)
+                    state.dialog = MuDialog.NONE
+                }
+            },
+            onNegative = { state.dialog = MuDialog.NONE },
+        )
     }
-    DialogButtons(
-        positive = stringResource(if (direct && !state.updateDownloading) R.string.update_now
-        else if (state.updateProgress.isNotEmpty()) R.string.update_retry else R.string.update_open_page),
-        negative = stringResource(android.R.string.cancel),
-        positiveEnabled = !state.updateDownloading,
-        onPositive = {
-            if (direct) state.startDownload()
-            else {
-                state.openExternalUrl(info.fallbackUrl ?: UpdateConfig.PGYER_PAGE_URL)
-                state.dialog = MuDialog.NONE
-            }
-        },
-        onNegative = { state.dialog = MuDialog.NONE },
-    )
 }

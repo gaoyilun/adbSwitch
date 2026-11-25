@@ -47,6 +47,7 @@ import com.elleng.adbswitch.util.RootUtil;
 
 import rikka.shizuku.Shizuku;
 
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /**
@@ -1070,10 +1071,17 @@ public class MainActivity extends AppCompatActivity {
                 // 例外：「系统隐藏了无障碍列表」不是授权问题，走二次确认；此时全局键已写下去了，
                 // 确认后只需补做 a11y 这一步，不再重复整轮写入。
                 if (!maybeAskA11yUnverified(reason)) {
-                    privilegedAvailable = false;
-                    AuthCoordinator.resetSession();
-                    applyRootState();
-                    auth.handleWriteFailure(reason);
+                    if (reason == RootUtil.REASON_WRITE_DROPPED) {
+                        // 「写入被系统丢弃」不是授权问题：命令执行成功了，是 ROM 把这一条
+                        // 静默吞掉了。此时把界面标成「未授权」会误导用户去重新授权，
+                        // 只如实提示「写入未生效」即可，授权态保持不变。
+                        auth.handleWriteFailure(reason);
+                    } else {
+                        privilegedAvailable = false;
+                        AuthCoordinator.resetSession();
+                        applyRootState();
+                        auth.handleWriteFailure(reason);
+                    }
                 }
             }
             refresh(s);

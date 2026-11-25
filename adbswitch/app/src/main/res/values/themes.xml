@@ -2,12 +2,13 @@
     <!-- Material 3 动态（莫奈）主题：
          parent 用 Dynamic 分支 —— 系统从壁纸提取色调，灌入 colorPrimary/colorSurface/...
          所有 M3 颜色角色不再写死（已移除覆盖），动态取色才能生效。
-         仅把窗口背景 / 状态栏指向 ?attr/colorSurface（动态 surface），
-         保证状态栏 + 顶栏 + 页面同色，且整体随壁纸变化。
+         窗口背景仍用 ?attr/colorSurface（页面底色）；
+         状态栏与顶栏统一用 ?attr/colorPrimary（强调色）——顶栏固定强调色，不随滚动变化，
+         故状态栏图标必须是浅色（windowLightStatusBar=false）。
          顶栏标题 / 副标题字号在 activity_main.xml 的 MaterialToolbar 上显式指定。 -->
     <style name="AppTheme" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar">
-        <item name="android:statusBarColor">?attr/colorSurface</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">?attr/colorPrimary</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
         <!-- 导航栏：API<35 时着色为同色 surface（不露出系统默认黑条）；
              API 35+ 强制 edge-to-edge，颜色被忽略、但亮色标志仍决定导航图标深浅，
@@ -24,5 +25,16 @@
     <!-- 顶栏副标题：M3 Body Medium 基准（14sp），缩小到 12sp -->
     <style name="AdbToolbarSubtitle" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textSize">12sp</item>
+    </style>
+
+    <!-- MIUIX 主题页专用：那里顶栏由 Compose 自己画（不是强调色），窗口底色仍是 surface，
+         所以状态栏图标要和 MD 页反过来——浅色底配深色图标。
+         MD 页（AppTheme）因为顶栏是 colorPrimary，日间需要浅色图标（windowLightStatusBar=false）；
+         两个页面必须分开，否则共用一套会让其中一边的图标与底色撞色。 -->
+    <style name="AppTheme.Miuix" parent="AppTheme">
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

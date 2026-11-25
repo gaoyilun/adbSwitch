@@ -10,6 +10,10 @@ import androidx.recyclerview.widget.RecyclerView;
 public class SettingsFragment extends PreferenceFragmentCompat {
 
     private RecyclerView recyclerView;
+    /** 列表视图（供 MainActivity 挂触摸监听：用户一碰列表就恢复顶栏抬起着色） */
+    RecyclerView recyclerView() {
+        return recyclerView;
+    }
     /** 系统栏（导航栏）底部 inset：交给列表做内边距，最后一行才不会被导航栏压住 */
     private int insetBottom;
     /** 底部持久提示条（未授权 Snackbar）额外占位，见 {@link #setBottomExtraPadding(int)} */

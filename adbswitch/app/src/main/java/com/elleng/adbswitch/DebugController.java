@@ -1256,16 +1256,31 @@ public final class DebugController {
         // 恢复待办计数由 writeA11yBlocking 内部异步核对后持久化，这里不再经手
         int reason = m.reason;
         boolean wroteAll = m.wrote;
+        A11yWriteResult aw = null;
         if (wantA11y) {
-            A11yWriteResult aw = writeA11yBlocking(app, on, a11yRawBefore, false);
+            aw = writeA11yBlocking(app, on, a11yRawBefore, false);
             if (!aw.ok) {
                 wroteAll = false;
                 reason = aw.reason;
             }
         }
-        // 组装最终 after：全局键取 m.after，a11y 计数在写后重读（ContentResolver）
-        State after = new State(m.after.usb, m.after.wireless, m.after.dev,
-                A11yHelper.countThirdPartyNow(app));
+        // 组装最终 after：全局键取 m.after；a11y 计数以「这次真正写下去的列表」为准，
+        // 不要用 ContentResolver 重读——它可能仍是写前的旧列表（进程内版本缓存 / 脱敏 ROM
+        // 的缓存回退值），会把刚关掉的无障碍又算成「已启用」，进而误判成写入未生效。
+        // 但也不能直接拿「目标列表」当真：ROM 静默丢弃写入时目标列表并非真实状态，
+        // 有可判定的 shell 回读时以回读为准（见 a11yTruthRaw）。
+        String a11yTruth = aw != null ? a11yTruthRaw(aw) : null;
+        int a11yAfter;
+        if (a11yTruth != null) {
+            a11yAfter = A11yHelper.countThirdParty(app, a11yTruth);
+        } else if (aw != null && !aw.ok) {
+            // 没写成（被二次确认拦下 / 通道失败）：a11y 维持写前真值，同样不用重读覆盖
+            a11yAfter = A11yHelper.countThirdParty(app, a11yRawBefore);
+        } else {
+            // 未涉及 a11y 写入（不跟随主开关 / 无记忆可还原）：保持现状，按当前读数算
+            a11yAfter = A11yHelper.countThirdPartyNow(app);
+        }
+        State after = new State(m.after.usb, m.after.wireless, m.after.dev, a11yAfter);
         State s = commitAfter(app, after);
         if (cb != null) {
             final int r = reason;
@@ -1726,6 +1741,22 @@ public final class DebugController {
     }
 
     /**
+     * 写后第三方无障碍条数应依据的列表（真值口径，主开关与单项开关共用）：
+     *  - 写入成功：优先用可判定的 shell 回读，没有则用写下的目标列表；
+     *  - 写入失败 / 被系统丢弃：有回读就用回读（那才是真实状态），没有则返回 null
+     *    （调用方回退到写前真值）。
+     */
+    private static String a11yTruthRaw(A11yWriteResult w) {
+        if (w == null) {
+            return null;
+        }
+        if (w.ok) {
+            return w.effectiveRaw != null ? w.effectiveRaw : w.written;
+        }
+        return w.effectiveRaw;
+    }
+
+    /**
      * 单独开关第三方无障碍服务。
      * 关 = 当前列表去掉第三方条目（写前把原始列表存进记忆，供「开」还原）；
      * 开 = 把记忆的原始列表写回（无记忆时不写入，调用方应先用 {@link #hasA11ySave} 预检）。
@@ -1803,21 +1834,35 @@ public final class DebugController {
         }
         A11yWriteResult w = writeA11yBlocking(app, on, before, allowUnverified);
         // 恢复待办计数由 writeA11yBlocking 内部异步核对后持久化（含一次性 Toast 标记）
+        // 写后条数以「真值」为准：优先用可判定的 shell 回读，没有才用目标列表。
+        // 目标列表只是「我们希望它变成的样子」，被 ROM 丢弃时它并不是真实状态。
+        String truthRaw = a11yTruthRaw(w);
         if (!w.ok) {
-            // 写失败：绝不提交假状态（与主开关/全局子开关同一不变式）
+            // 写失败 / 被丢弃：绝不提交假状态（与主开关/全局子开关同一不变式），
+            // 但展示的条数仍取真值（回读），否则会显示一个并未达到的状态。
             State last = read(app);
+            int afterCount = truthRaw != null
+                    ? A11yHelper.countThirdParty(app, truthRaw)
+                    : A11yHelper.countThirdParty(app, before);
+            State lastTrue = new State(last.usb, last.wireless, last.dev, afterCount);
             android.util.Log.w(TAG, "a11y write refused to commit (reason=" + w.reason + ")");
             broadcast(app);
             if (cb != null) {
                 final int reason = w.reason;
-                MAIN.post(() -> cb.onResult(false, last, reason));
+                MAIN.post(() -> cb.onResult(false, lastTrue, reason));
             }
             return;
         }
-        // 全局键未动，直接取缓存 + 重读 a11y 计数组装 after（省一次 shell fork）
+        // 全局键未动，直接取缓存 + 重读 a11y 计数组装 after（省一次 shell fork）。
+        // 注意：Settings.Secure 在应用进程内有版本缓存，shell 侧刚写完时立刻用
+        // ContentResolver 回读可能仍拿到旧列表 —— 会表现为「明明关掉了却提示写入未生效」。
+        // 写入已成功（含 shell 回读校验），状态就以回读到的真实列表为准，
+        // 与「a11y 开关语义 = key 里是否含该服务」保持一致。
         State cached = read(app);
-        State after = new State(cached.usb, cached.wireless, cached.dev,
-                A11yHelper.countThirdPartyNow(app));
+        int afterCount = truthRaw != null
+                ? A11yHelper.countThirdParty(app, truthRaw)
+                : A11yHelper.countThirdPartyNow(app);
+        State after = new State(cached.usb, cached.wireless, cached.dev, afterCount);
         State s = commitAfter(app, after);
         if (cb != null) {
             final int reason = w.reason;
@@ -1892,6 +1937,87 @@ public final class DebugController {
     private static final class A11yWriteResult {
         boolean ok = true;
         int reason = RootUtil.REASON_NONE;
+        /** 实际写下去的目标列表（未发生写入时为 null）；写入成功后以它为准算状态 */
+        String written = null;
+        /**
+         * 写后据以计算第三方无障碍条数的列表 —— 真值，不是「我们希望它变成的样子」：
+         *  - 有可判定的 shell 回读 → 回读到的真实列表；
+         *  - 无回读（WSS 直写）/ 回读不可判定 → 写下的目标列表（旧口径）；
+         *  - 未发生写入 → null。
+         */
+        String effectiveRaw = null;
+    }
+
+    /**
+     * 无障碍写后回读校验的结果。
+     */
+    private static final class A11yVerify {
+        /** 是否拿到了可判定的回读（false = 无回读通道 / 回读不可信，不做判定） */
+        boolean verified;
+        /** 写入是否真的达到了目标 */
+        boolean ok = true;
+        /** 回读到的真实列表（不可判定时为 null） */
+        String actualRaw;
+    }
+
+    /**
+     * 判断「这次无障碍写入是否达到了目标」：只比第三方条目。
+     *
+     * 口径（系统预装服务不参与——它们不归本 App 管，列表里有没有与开关语义无关）：
+     *  - 目标里没有第三方条目（关闭路径）：回读里也不能再有第三方条目 —— 还有 = 没关掉；
+     *  - 目标里有第三方条目（恢复路径）：回读里必须全都还在 —— 少了 = 没写进去。
+     *
+     * 纯函数，供单测覆盖「完全写入 / 部分写入 / 写入被丢弃」三种结果。
+     */
+    static boolean a11yWriteAchieved(java.util.List<String> expected,
+                                     java.util.List<String> actual) {
+        if (expected == null || expected.isEmpty()) {
+            return actual == null || actual.isEmpty();
+        }
+        return actual != null && actual.containsAll(expected);
+    }
+
+    /**
+     * 回读是否可用于判定这次写入是否达成目标。
+     *
+     * 关闭路径（目标里没有第三方条目）：空回读也是有效答案 —— 没有第三方条目 = 已关掉。
+     * 恢复路径（目标里有第三方条目）：空回读无法区分「写入被丢弃」与「该 ROM 对这个键
+     * 整体脱敏、shell 也读不到」，空回读不作失败证据，沿用旧口径。
+     */
+    static boolean a11yReadbackUsable(java.util.List<String> expected, boolean readbackEmpty) {
+        if (expected == null || expected.isEmpty()) {
+            return true;
+        }
+        return !readbackEmpty;
+    }
+
+    /**
+     * 无障碍写后回读校验：把「目标列表」与「回读列表」都折算成第三方条目后比较。
+     *
+     * 为什么要这一步：ROM 静默丢弃 / 裁剪 / 延迟应用 {@code settings put} 时，
+     * shell 调用照样返回成功 —— 若直接把目标列表当真实状态提交，界面会显示一个
+     * 并未真实达到的状态（关掉了却显示「已关闭」，实际服务还开着）。
+     *
+     * @param readBack shell 回读到的列表（null = 无回读通道，WSS 直写即如此）
+     */
+    private static A11yVerify verifyA11yWrite(Context ctx, String target, String readBack) {
+        A11yVerify v = new A11yVerify();
+        if (readBack == null) {
+            // 无回读通道（WSS 直写）：无从判定，沿用旧口径（以写下的目标列表记账）
+            v.verified = false;
+            return v;
+        }
+        String raw = "null".equals(readBack) ? "" : readBack;
+        java.util.List<String> expected = A11yHelper.thirdPartyEntries(ctx, target);
+        java.util.List<String> actual = A11yHelper.thirdPartyEntries(ctx, raw);
+        if (!a11yReadbackUsable(expected, raw.isEmpty())) {
+            v.verified = false;
+            return v;
+        }
+        v.verified = true;
+        v.actualRaw = raw;
+        v.ok = a11yWriteAchieved(expected, actual);
+        return v;
     }
 
     /**
@@ -1951,6 +2077,7 @@ public final class DebugController {
         }
 
         // —— 到这里才确定真的要写 ——
+        out.written = target;
         final int gen = A11Y_VERIFY_GEN.incrementAndGet();
         // 清旧待办：这次写入会给出新结论，旧的「需手动」作废，核对完再写回真实值
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -1972,17 +2099,42 @@ public final class DebugController {
         out.reason = reason;
         out.ok = (reason == RootUtil.REASON_NONE);
         if (out.ok) {
+            // 写后回读校验：ROM 静默丢弃 / 裁剪写入时 shell 调用照样成功返回，
+            // 不能把「目标列表」当成真实状态提交（关掉了却显示仍开着 / 反之）。
+            A11yVerify v = verifyA11yWrite(app, target, readBack[0]);
+            if (v.verified) {
+                out.effectiveRaw = v.actualRaw;
+                if (!v.ok) {
+                    out.ok = false;
+                    out.reason = RootUtil.REASON_WRITE_DROPPED;
+                    android.util.Log.w(TAG, "a11y write dropped by system: target=[" + target
+                            + "] readback=[" + v.actualRaw + "]");
+                }
+            } else {
+                out.effectiveRaw = target;
+            }
             // 脱敏 ROM 上回读恒为空，把刚写下的目标列表记成可信值，
-            // 否则界面会一直显示写前的条数（关掉了还显示「已启用 2 个」）
-            A11yHelper.noteOwnWrite(target);
+            // 否则界面会一直显示写前的条数（关掉了还显示「已启用 2 个」）。
+            // 写入被丢弃时则以回读到的真实列表为准，不能记成目标列表。
+            if (out.effectiveRaw != null) {
+                A11yHelper.noteOwnWrite(out.effectiveRaw);
+            }
         }
-        if (!out.ok || !on || startPkgs == null) {
+        if (!on || startPkgs == null) {
+            return out;
+        }
+        // 通道级失败（没写进去、没有任何可比对的回读）：不排核对，避免凭空产生待办。
+        // 写入被系统丢弃（有回读、能比出缺了哪几条）：照排，提示「哪几条没生效」更有用。
+        boolean dropped = out.reason == RootUtil.REASON_WRITE_DROPPED;
+        if (!out.ok && !dropped) {
             return out;
         }
         // 恢复：先尽力拉起第三方进程（HyperOS 自启动管控会挡住系统绑定时的自动建进程，
         // 服务永久卡 Binding services；shell 侧 am start 可绕过。见 a11y-toggle-research），
         // 然后**以绑定结果为准**核对哪些服务真的没生效——不能按「有无 shell 通道」猜测：
         // 实测小米 14 无 root 纯 WSS 没有 shell 也绑定成功，旧口径把全部计成「需手动」是误判。
+        // 这次核对不再以 ok 为前提：写入被系统丢弃 / 只写进去一部分时，
+        // 「哪几条没生效」的提示比笼统的失败更重要（用户据此手动开启）。
         int launchFailed = startA11yPackages(app, startPkgs);
         final String targetF = target;
         final int launchFailedF = launchFailed;
