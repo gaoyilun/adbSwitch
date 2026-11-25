@@ -133,7 +133,7 @@
     <string name="about_summary_update">%1$s 可更新%2$s</string>
     <!-- 关于弹窗构建时间行的标签（弹窗改用结构化布局 dialog_about.xml，直接给 TextView 设文本，
          不再使用带 %1$s/%1$d 占位符的字符串，避免占位符未被 String.format 填充而原样显示） -->
-    <string name="about_build_time_label">构建时间：</string>
+    <string name="about_build_time_suffix">构建</string>
     <!-- 关于弹窗左下角署名按钮（与右下角「确定」对应）；点击跳转 elleng.eu.org -->
     <string name="about_credit">@伦Ellen</string>
     <string name="about_info_desc">项目仓库</string>
@@ -278,7 +278,7 @@
 
     <!-- 界面主题：Material 为默认；MIUIX 使用 Compose MIUIX 组件重写全部页面 -->
     <string name="ui_theme_title">界面主题</string>
-    <string name="ui_theme_sum">Material Design（默认）</string>
+    <string name="ui_theme_sum">Material Design</string>
     <string name="ui_theme_sum_miuix">MIUIX</string>
     <string name="ui_theme_choose">选择界面主题</string>
     <string name="ui_theme_material">Material Design</string>

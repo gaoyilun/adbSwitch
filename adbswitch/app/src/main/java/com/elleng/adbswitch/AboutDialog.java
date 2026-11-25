@@ -52,7 +52,7 @@ public final class AboutDialog {
                 .setText(activity.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME);
         ((TextView) view.findViewById(R.id.about_package)).setText(activity.getPackageName());
         ((TextView) view.findViewById(R.id.about_build_time))
-                .setText(activity.getString(R.string.about_build_time_label) + buildTime);
+                .setText(buildTime + " " + activity.getString(R.string.about_build_time_suffix));
         ((TextView) view.findViewById(R.id.about_auth_mode)).setText(activity.getString(authStatusRes));
         // 右侧信息图标：跳转项目仓库
         view.findViewById(R.id.about_info).setOnClickListener(v -> openUrl(activity, REPO_URL));

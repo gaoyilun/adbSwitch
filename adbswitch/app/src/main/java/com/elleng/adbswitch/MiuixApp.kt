@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -145,7 +146,7 @@ fun MiuixApp(state: MiuixAppState) {
                 contentPadding = contentPadding,
             ) {
                 item(key = "debug") {
-                    SmallTitle(text = stringResource(R.string.card_debug_title))
+                    // 首个分组不设标题（MIUI 惯例），卡片直接顶到顶栏下方。
                     Card(Modifier.padding(horizontal = 12.dp)) {
                         val master = state.masterSummary()
                         AlignedSwitchRow(
@@ -489,9 +490,9 @@ private fun AppIcon(label: String, drawable: Drawable?, size: androidx.compose.u
     val bitmap = remember(drawable) { drawable?.let { DrawableUtils.toBitmap(it, 96) } }
     if (bitmap != null) {
         Image(bitmap.asImageBitmap(), contentDescription = label,
-            modifier = Modifier.size(size).clip(CircleShape))
+            modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)))
     } else {
-        Box(Modifier.size(size).clip(CircleShape).background(MiuixTheme.colorScheme.secondaryContainer))
+        Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(MiuixTheme.colorScheme.secondaryContainer))
     }
 }
 
@@ -685,15 +686,22 @@ private fun ConfirmDialog(
 
 @Composable
 private fun ThemeDialogContent(state: MiuixAppState) {
+    // 点了当前主题 = 直接确认关闭弹窗，不做切换。
     RadioButtonPreference(
         title = stringResource(R.string.ui_theme_material),
         selected = state.theme == ThemePrefs.MATERIAL,
-        onClick = { state.changeTheme(ThemePrefs.MATERIAL) },
+        onClick = {
+            if (state.theme == ThemePrefs.MATERIAL) state.dialog = MuDialog.NONE
+            else state.changeTheme(ThemePrefs.MATERIAL)
+        },
     )
     RadioButtonPreference(
         title = stringResource(R.string.ui_theme_miuix),
         selected = state.theme == ThemePrefs.MIUIX,
-        onClick = { state.changeTheme(ThemePrefs.MIUIX) },
+        onClick = {
+            if (state.theme == ThemePrefs.MIUIX) state.dialog = MuDialog.NONE
+            else state.changeTheme(ThemePrefs.MIUIX)
+        },
     )
 }
 
@@ -735,15 +743,16 @@ private fun AppPickerContent(state: MiuixAppState) {
     TextField(value = query, onValueChange = { query = it },
         label = stringResource(R.string.picker_hint), modifier = Modifier.fillMaxWidth())
     val loaded = entries
+    // 列表区域固定高度：加载占位与加载完成后同高，避免弹窗高度跳变闪一下。
     if (loaded == null) {
-        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(520.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
     } else {
         val filtered = loaded.filter {
             query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true)
         }
-        LazyColumn(Modifier.heightIn(max = 520.dp)) {
+        LazyColumn(Modifier.height(520.dp)) {
             items(filtered, key = { it.pkg }) { entry ->
                 BasicComponent(
                     title = entry.label,
@@ -775,28 +784,28 @@ private fun AppPickerContent(state: MiuixAppState) {
 @Composable
 private fun DefaultPickerContent(state: MiuixAppState) {
     val apps = remember { state.apps.toList() }
-    var picked by remember { mutableStateOf(state.defaultApp) }
-    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+    // 无确认/取消按钮：点击即选中并关闭弹窗。
+    // 选中项用蓝色对勾、与其他弹窗一致放在左侧（图标之后、标题之前）。
+    LazyColumn(Modifier.heightIn(max = 520.dp)) {
         items(apps, key = { it }) { pkg ->
             BasicComponent(
                 title = state.labelFor(pkg),
                 summary = pkg,
-                onClick = { picked = pkg },
-                endActions = {
-                    if (pkg == picked) Icon(MiuixIcons.Basic.Check, contentDescription = null)
+                startAction = {
+                    AppIcon(state.labelFor(pkg), state.iconFor(pkg), 32.dp)
+                    if (pkg == state.defaultApp) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(MiuixIcons.Basic.Check, contentDescription = null,
+                            tint = MiuixTheme.colorScheme.primary)
+                    }
+                },
+                onClick = {
+                    state.updateDefaultApp(pkg)
+                    state.dialog = MuDialog.NONE
                 },
             )
         }
     }
-    DialogButtons(
-        positive = stringResource(android.R.string.ok),
-        negative = stringResource(android.R.string.cancel),
-        onPositive = {
-            if (picked.isNotEmpty()) state.updateDefaultApp(picked)
-            state.dialog = MuDialog.NONE
-        },
-        onNegative = { state.dialog = MuDialog.NONE },
-    )
 }
 
 @Composable
@@ -926,7 +935,7 @@ private fun ManageItemsContent(state: MiuixAppState) {
             }
         }
     }
-    DialogButtons(
+    InlineDialogButtons(
         positive = stringResource(R.string.picker_confirm),
         negative = stringResource(android.R.string.cancel),
         onPositive = {
@@ -946,16 +955,59 @@ private fun ManageItemsContent(state: MiuixAppState) {
 
 @Composable
 private fun AboutContent(state: MiuixAppState) {
-    Text(text = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
-        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-    Text(text = state.activity.packageName, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    Spacer(Modifier.height(8.dp))
-    Text(text = stringResource(R.string.about_build_time_label) + java.text.SimpleDateFormat(
-        "yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(java.util.Date(BuildConfig.BUILD_TIME_MS)))
+    // 与「关于」标题拉开间距
+    Spacer(Modifier.height(16.dp))
+    // 头部：应用图标 + 名称/版本 + 包名，整组水平居中、整体加大；下方说明文字同样居中。
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val selfIcon = remember {
+            try { state.activity.packageManager.getApplicationIcon(state.activity.packageName) }
+            catch (t: Throwable) { null }
+        }
+        AppIcon(
+            label = stringResource(R.string.app_name),
+            drawable = selfIcon,
+            size = 56.dp,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(
+                text = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = state.activity.packageName,
+                fontSize = 14.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    // 两行说明水平居中：第一行 = 构建时间 + 空格 + 「构建」，第二行授权状态。
+    Text(
+        text = java.text.SimpleDateFormat(
+            "yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(java.util.Date(BuildConfig.BUILD_TIME_MS)) +
+                " " + stringResource(R.string.about_build_time_suffix),
+        fontSize = 14.sp,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
     val auth = state.authSummary()
-    Text(text = auth.first, color = if (auth.second) MiuixTheme.colorScheme.error
-    else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    Spacer(Modifier.height(12.dp))
+    Text(
+        text = auth.first,
+        fontSize = 14.sp,
+        color = if (auth.second) MiuixTheme.colorScheme.error
+        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+    Spacer(Modifier.height(22.dp))
     // 四个按钮两行两列；确定按钮用实心强调，其余为文字按钮。
     InlineTextButtonRow(
         leftText = stringResource(R.string.update_check),

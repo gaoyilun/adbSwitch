@@ -101,7 +101,7 @@
     <string name="about_title">About</string>
     <string name="about_summary">Version info</string>
     <string name="about_summary_update">%1$s update available%2$s</string>
-    <string name="about_build_time_label">Build time: </string>
+    <string name="about_build_time_suffix">Built</string>
     <string name="about_credit">@伦Ellen</string>
     <string name="about_info_desc">Project repo</string>
     <string name="about_open_failed">Can\'t open link</string>
@@ -221,7 +221,7 @@
     <string name="manage_drag_desc">Drag to reorder</string>
 
     <string name="ui_theme_title">App theme</string>
-    <string name="ui_theme_sum">Material Design (default)</string>
+    <string name="ui_theme_sum">Material Design</string>
     <string name="ui_theme_sum_miuix">MIUIX</string>
     <string name="ui_theme_choose">Choose app theme</string>
     <string name="ui_theme_material">Material Design</string>

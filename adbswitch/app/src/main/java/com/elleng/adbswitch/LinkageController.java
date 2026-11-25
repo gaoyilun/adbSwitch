@@ -10,6 +10,13 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.ImageView;
+import android.widget.RadioButton;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
@@ -237,19 +244,73 @@ final class LinkageController {
             labels[i] = (l == null ? apps.get(i) : l);
         }
         final int[] pick = {checked};
-        new MaterialAlertDialogBuilder(activity)
+        // 自定义行：图标 + 应用名/包名 + 单选 Radio（复用 item_default_app.xml），
+        // 对齐 MIUIX 主题的默认快捷应用弹窗：点击即选中并关闭，无确认/取消按钮。
+        final BaseAdapter rowAdapter = new BaseAdapter() {
+            @Override
+            public int getCount() {
+                return apps.size();
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return apps.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View row = convertView;
+                Holder h;
+                if (row == null) {
+                    row = LayoutInflater.from(activity).inflate(R.layout.item_default_app, parent, false);
+                    h = new Holder(row);
+                    row.setTag(h);
+                } else {
+                    h = (Holder) row.getTag();
+                }
+                String pkg = apps.get(position);
+                CharSequence l = getApplicationLabel(pkg);
+                h.label.setText(l == null ? pkg : l);
+                h.pkg.setText(pkg);
+                h.icon.setImageDrawable(loadAppDrawableCached(pkg));
+                h.check.setChecked(position == pick[0]);
+                return row;
+            }
+        };
+        final androidx.appcompat.app.AlertDialog[] dlg = new androidx.appcompat.app.AlertDialog[1];
+        dlg[0] = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.linkage_default_title)
-                .setSingleChoiceItems(labels, checked, (d, which) -> pick[0] = which)
-                .setPositiveButton(android.R.string.ok, (d, which) -> {
-                    if (pick[0] < 0) {
-                        return;
-                    }
-                    LinkagePrefs.setDefault(activity, apps.get(pick[0]));
+                .setSingleChoiceItems(rowAdapter, checked, (d, which) -> {
+                    pick[0] = which;
+                    rowAdapter.notifyDataSetChanged();
+                    // 点击即选中：写回默认应用并关闭弹窗（与 MIUIX 弹窗行为一致）
+                    LinkagePrefs.setDefault(activity, apps.get(which));
                     rebuildList();
                     ToggleShortcuts.markDirty(activity);
+                    d.dismiss();
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .create();
+        dlg[0].show();
+    }
+
+    /** item_default_app.xml 的行视图缓存 */
+    private static final class Holder {
+        final ImageView icon;
+        final TextView label;
+        final TextView pkg;
+        final RadioButton check;
+
+        Holder(View row) {
+            icon = row.findViewById(R.id.ivIcon);
+            label = row.findViewById(R.id.tvLabel);
+            pkg = row.findViewById(R.id.tvPkg);
+            check = row.findViewById(R.id.rbCheck);
+        }
     }
 
     /** 开启「快捷打开」后弹窗：告知如何绕过自动跳转、进入设置页（均为现有入口，不新增功能） */
