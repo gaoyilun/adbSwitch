@@ -725,7 +725,11 @@ class MiuixAppState(val activity: ComponentActivity) {
 
     private fun updateKillState() {
         if (!authProbeDone) {
+            // 与 Material 侧 updateKillPrefState 对齐：探测结论未回来前只按用户持久偏好摆显示值，
+            // 可用性不按陈旧权限判定——prefs.xml 的 swKillPref 默认 enabled=true，探测未完成时不置灰。
+            // killEnabled 初值为 false，漏掉这行会让开关在探测窗口期（或探测失败不回调时）一直点不动。
             killChecked = !killUserDisabled
+            killEnabled = true
             return
         }
         val shizukuOk = ShizukuUtil.available()
@@ -748,6 +752,9 @@ class MiuixAppState(val activity: ComponentActivity) {
     fun setKillUserChoice(on: Boolean) {
         if (!killEnabled) return
         killUserDisabled = !on
+        // 自绘 Switch 的显示值直接绑定 killChecked，不像 SwitchPreferenceCompat 会自行切换。
+        // 漏掉这行：cfg 已写入但界面弹回旧值，表现为开关点了没反应（MD3 主题无此问题）。
+        killChecked = on
         cfg.edit().putBoolean("kill_before_open_user_disabled", killUserDisabled)
             .putBoolean("kill_before_open", on).apply()
     }
