@@ -253,6 +253,7 @@ public final class UpdateChecker {
         int remoteCode = obj.optInt("versionCode", current);
         boolean hasUpdate = isNewer(remoteCode, current);
         String apkUrl = hasUpdate ? emptyToNull(obj.optString("apkUrl")) : null;
+        String backupUrl = hasUpdate ? emptyToNull(obj.optString("backupApkUrl")) : null;
         List<String> urls = new ArrayList<>();
         if (apkUrl != null) {
             if (isTrustedDirectUrl(apkUrl)) {
@@ -260,6 +261,14 @@ public final class UpdateChecker {
             } else {
                 // update.json 被篡改/误填时不能把用户引向任意包源：降级为跳页面（fallbackUrl）
                 Log.w(TAG, "apkUrl 非可信直链，降级为页面跳转: " + apkUrl);
+            }
+        }
+        // 备用镜像（Gitee）：仅当前面的直链全部失败才会轮到它，且不参与测速
+        if (backupUrl != null) {
+            if (isTrustedDirectUrl(backupUrl)) {
+                urls.add(backupUrl);
+            } else {
+                Log.w(TAG, "backupApkUrl 非可信直链，忽略: " + backupUrl);
             }
         }
         return new UpdateInfo(
@@ -282,6 +291,11 @@ public final class UpdateChecker {
                 return false;
             }
             String host = u.getHost().toLowerCase(java.util.Locale.ROOT);
+            if (host.equals("gitee.com")) {
+                // Gitee 是用户内容托管平台，只放行本项目仓库下的路径，
+                // 避免 update.json 被篡改后把用户引向任意 Gitee 文件
+                return u.getPath().startsWith("/gaoyilun/adbSwitch/");
+            }
             return host.equals("github.com")
                     || host.endsWith(".githubusercontent.com")
                     || host.equals("pgyer.com")

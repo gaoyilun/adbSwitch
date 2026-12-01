@@ -4,6 +4,7 @@
   "notes": "1.1.3：新增 MIUIX 界面主题，可在「通用 → 界面主题」切换；修复快捷菜单槽位冲突等问题。",
   "mandatory": false,
   "apkUrl": "https://github.com/gaoyilun/adbSwitch/releases/download/v1.1.3/com.elleng.adbswitch-1.1.3-universal-release.apk",
+  "backupApkUrl": "https://gitee.com/gaoyilun/adbSwitch/releases/download/v1.1.3/com.elleng.adbswitch-1.1.3-universal-release.apk",
   "fallbackUrl": "https://github.com/gaoyilun/adbSwitch/releases",
-  "sha256": "6dad5d576d9df49165c7e61b941dada9ef26c9e777befddbe2fdda80c3d7ff94"
+  "sha256": "e79fc0d6b4709ef2a3ac7647d5a00a90081e72e229cb20597b7f63cb05e6eafb"
 }

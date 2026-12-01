@@ -61,10 +61,21 @@ public final class UpdateDownloader {
     /** 下载体积上限：正常 APK 只有几 MB，远超此值说明响应异常（错误页/被劫持），及时止损。 */
     private static final long MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024;
 
-    /** 测速取样字节数；硬上限内读不完就按已读字节数算速度（慢源本来也读不完）。 */
+    /**
+     * 测速分两阶段：先各取 {@link #PROBE_STAGE1_BYTES} 粗测，速度差距达到
+     * {@link #PROBE_DECISIVE_RATIO} 倍就定序（省下 3/4 流量），差距不足以分高下才补测到
+     * {@link #PROBE_BYTES}。64KB 在常见 RTT 下已走完 TCP 慢启动，且固定开销（DNS/TLS/302）
+     * 占比可接受；两个源速度相近时选谁都一样，此时才值得多花流量换精度。
+     */
+    private static final int PROBE_STAGE1_BYTES = 64 * 1024;
+    /** 阶段一单源时限：超时即用已读字节判速。 */
+    private static final long PROBE_STAGE1_DEADLINE_MS = 1500L;
+    /** 阶段二补测到的累计取样字节数。 */
     private static final int PROBE_BYTES = 256 * 1024;
-    /** 单条源测速的总时限：超时即用已读字节判速。 */
+    /** 阶段二单源时限：超时即用已读字节判速。 */
     private static final long PROBE_DEADLINE_MS = 4000L;
+    /** 最快与最慢源的速度比达到该倍数即判为可定序，不再补测。 */
+    private static final double PROBE_DECISIVE_RATIO = 1.5;
 
     /** 上次成功源主机的速度达到最快源的该比例，就继续沿用（减少无谓切换）。 */
     private static final double PREFERRED_HOST_RATIO = 0.75;
@@ -99,13 +110,25 @@ public final class UpdateDownloader {
     private static final class Candidate {
         final String url;
         final String host;
+        /**
+         * 是否跳过测速。Gitee 附件忽略 Range（实测：请求 bytes=0-262143 仍返回 200 + 整包），
+         * 让它参与测速等于每次白拉一个完整 APK，比省下的全部流量还多。这类源不测速，
+         * 按加入顺序垫底，仅当前面的源全部失败时才轮到它。
+         */
+        final boolean noProbe;
         /** 测速线程写、主线程读；超时后孤儿线程仍可能写，volatile 消除可见性/有序性竞态。 */
         volatile long speed;
         volatile boolean probed;
+        /** 累计有效采样字节数与耗时（阶段一 + 阶段二），用于算整体吞吐。 */
+        volatile long probeBytes;
+        volatile long probeMillis;
+        /** 该源忽略 Range 返回整包，无法只取后半段，不再补测。 */
+        volatile boolean rangeIgnored;
 
         Candidate(String url) {
             this.url = url;
             this.host = hostOf(url);
+            this.noProbe = host.equals("gitee.com") || host.endsWith(".gitee.com");
         }
     }
 
@@ -197,6 +220,7 @@ public final class UpdateDownloader {
      * 按实测吞吐排序候选源。只有一条时直接返回（不测速，省一次请求）。
      * 测速全部失败时保持原始顺序（仍然要试，测速失败不等于下载必然失败——
      * 例如源对 Range 请求不友好）。
+     * Gitee 镜像不支持 Range，不参与测速，恒排在主源之后作为最后退路。
      */
     private static List<Candidate> rankSources(Context ctx, List<String> urls) {
         List<Candidate> list = new ArrayList<>();
@@ -206,25 +230,18 @@ public final class UpdateDownloader {
         if (list.size() == 1) {
             return list;
         }
-        String preferred = preferredHost(ctx);
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(list.size(), 3));
-        try {
-            List<Future<?>> futures = new ArrayList<>();
-            for (Candidate c : list) {
-                futures.add(pool.submit(() -> probe(c)));
-            }
-            for (Future<?> f : futures) {
-                try {
-                    f.get(PROBE_DEADLINE_MS + 3000L, TimeUnit.MILLISECONDS);
-                } catch (Throwable t) {
-                    Log.w(TAG, "测速任务未按时完成", t);
-                }
-            }
-        } finally {
-            pool.shutdownNow();
+        // 阶段一：粗测；不可测速的源（Gitee）跳过，留待垫底
+        runProbeStage(list, 0, PROBE_STAGE1_BYTES, PROBE_STAGE1_DEADLINE_MS);
+        // 阶段二：只有「最快 / 最慢」差距不足以定序时才补测
+        if (probeNeedsMore(list)) {
+            Log.i(TAG, "测速差距不足 " + PROBE_DECISIVE_RATIO + " 倍，补测至 "
+                    + (PROBE_BYTES / 1024) + "KB");
+            runProbeStage(list, PROBE_STAGE1_BYTES, PROBE_BYTES, PROBE_DEADLINE_MS);
         }
+        String preferred = preferredHost(ctx);
 
-        // 排序：探测成功且更快的在前；探测失败的垫底（保持原相对顺序，靠稳定排序）
+        // 排序：探测成功且更快的在前；未测速（Gitee 备用源）与探测失败的垫底。
+        // 稳定排序保持原相对顺序，备用源最后加入，故必然排在所有主源之后。
         Collections.sort(list, new Comparator<Candidate>() {
             @Override
             public int compare(Candidate a, Candidate b) {
@@ -261,31 +278,86 @@ public final class UpdateDownloader {
         return list;
     }
 
-    /** Range 请求拉一小段实测吞吐；失败只置 probed=false，不抛异常。 */
-    private static void probe(Candidate c) {
+    /** 一轮并行测速：各源取 [from, to) 区间，字节与耗时累加到自身统计，速度按累计值重算。 */
+    private static void runProbeStage(List<Candidate> list, int from, int to, long deadlineMs) {
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(list.size(), 3));
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (Candidate c : list) {
+                if (c.noProbe) {
+                    continue;
+                }
+                if (from > 0 && (!c.probed || c.rangeIgnored)) {
+                    // 上一阶段没测成、或该源不支持区间请求，补测没有意义
+                    continue;
+                }
+                futures.add(pool.submit(() -> probe(c, from, to, deadlineMs)));
+            }
+            for (Future<?> f : futures) {
+                try {
+                    f.get(deadlineMs + 3000L, TimeUnit.MILLISECONDS);
+                } catch (Throwable t) {
+                    Log.w(TAG, "测速任务未按时完成", t);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** 最快与最慢的有效样本差距是否仍不足以定序；是则需要补测。 */
+    private static boolean probeNeedsMore(List<Candidate> list) {
+        long max = 0L;
+        long min = Long.MAX_VALUE;
+        int n = 0;
+        for (Candidate c : list) {
+            if (!c.probed || c.speed <= 0L) {
+                continue;
+            }
+            n++;
+            if (c.speed > max) {
+                max = c.speed;
+            }
+            if (c.speed < min) {
+                min = c.speed;
+            }
+        }
+        return n >= 2 && max < (long) (min * PROBE_DECISIVE_RATIO);
+    }
+
+    /** Range 请求拉 [from, to) 区间实测吞吐；失败只置 probed=false，不抛异常。 */
+    private static void probe(Candidate c, int from, int to, long deadlineMs) {
         HttpURLConnection conn = null;
         long start = System.currentTimeMillis();
         long read = 0L;
+        long target = to - from;
         try {
             conn = open(c.url);
-            conn.setReadTimeout((int) PROBE_DEADLINE_MS);
-            conn.setRequestProperty("Range", "bytes=0-" + (PROBE_BYTES - 1));
+            conn.setReadTimeout((int) Math.max(1000L, deadlineMs));
+            conn.setRequestProperty("Range", "bytes=" + from + "-" + (to - 1));
             int code = conn.getResponseCode();
-            // 206=支持 Range；200=服务器忽略 Range 返回整包，读够取样量就断开
+            // 206=按区间返回；200=服务器忽略 Range 返回整包
             if (code != HttpURLConnection.HTTP_OK && code != 206) {
                 throw new IllegalStateException("HTTP " + code);
             }
+            boolean wholeBody = code == HttpURLConnection.HTTP_OK;
+            if (wholeBody && from > 0) {
+                // 续测却拿到整包：该源不支持区间请求，无法只取后半段，放弃补测
+                c.rangeIgnored = true;
+                return;
+            }
+            c.rangeIgnored = wholeBody;
             byte[] buf = new byte[8192];
-            long deadline = start + PROBE_DEADLINE_MS;
+            long deadline = start + deadlineMs;
             try (InputStream in = conn.getInputStream()) {
                 int n;
-                while (read < PROBE_BYTES) {
+                while (read < target) {
                     long left = deadline - System.currentTimeMillis();
                     if (left <= 0) {
                         break;
                     }
                     conn.setReadTimeout((int) Math.min(TIMEOUT, Math.max(300L, left)));
-                    n = in.read(buf, 0, (int) Math.min(buf.length, PROBE_BYTES - read));
+                    n = in.read(buf, 0, (int) Math.min(buf.length, target - read));
                     if (n <= 0) {
                         break;
                     }
@@ -293,8 +365,10 @@ public final class UpdateDownloader {
                 }
             }
             long elapsed = Math.max(1L, System.currentTimeMillis() - start);
-            c.speed = read * 1000L / elapsed;
-            c.probed = read > 0;
+            c.probeBytes += read;
+            c.probeMillis += elapsed;
+            c.speed = c.probeBytes * 1000L / Math.max(1L, c.probeMillis);
+            c.probed = c.probeBytes > 0L;
         } catch (Throwable t) {
             Log.w(TAG, "测速失败（" + c.host + "）: " + t.getMessage());
         } finally {
