@@ -370,6 +370,7 @@ class MiuixAppState(val activity: ComponentActivity) {
         current = actual
         subShown = actual.anyOn(SwitchConfig.followedItems(app)) && (manualExpanded ?: true)
         updateKillState()
+        syncLaunchInMenu()
         maybeToastA11yRestore()
         // 无障碍「仍需手动开启」的懒复核：调度放在这里（状态变更的唯一入口），
         // 不放在摘要 getter 里 —— 组合期读摘要带副作用会导致重组不安全、也不好测。
@@ -768,6 +769,8 @@ class MiuixAppState(val activity: ComponentActivity) {
         }
         linkageOn = on
         cfg.edit().putBoolean("linkage_enabled", on).apply()
+        // 关闭联动后子开关重新发布，可能挤掉默认应用：立即校正
+        syncLaunchInMenu()
         ToggleShortcuts.markDirty(app)
         if (on) dialog = MuDialog.LINKAGE_HINT
     }
@@ -782,14 +785,34 @@ class MiuixAppState(val activity: ComponentActivity) {
     }
 
     fun updateLaunchInMenu(on: Boolean) {
+        // 子开关已占满槽位时拒绝开启：显示值保持原样，Compose 侧开关自然回弹。
+        // 否则发布列表被截尾，默认应用进不了菜单，开关却显示为开。
+        if (!SwitchConfig.trySetLaunchInMenu(app, on)) {
+            toast(R.string.shortcut_slots_full)
+            return
+        }
         launchInMenu = on
-        SwitchConfig.setLaunchInMenu(app, on)
         ToggleShortcuts.markDirty(app)
+    }
+
+    /**
+     * 校正「显示默认快捷应用」：子开关占满槽位时自动让位。
+     *
+     * 与 Material 侧 `LinkageController.rebuildList()` 里的校正同一口径：首次设置默认应用、
+     * 关闭「快捷打开」后子开关重新发布等入口没有开关可拦，只能让默认应用让位，
+     * 否则开关停在「开」而长按菜单里没有它（发布列表截尾丢的就是排在最后的默认应用）。
+     */
+    private fun syncLaunchInMenu() {
+        if (SwitchConfig.normalizeLaunchInMenu(app)) {
+            toast(R.string.shortcut_slots_auto_off, true)
+        }
+        launchInMenu = SwitchConfig.isLaunchInMenu(app)
     }
 
     fun updateDefaultApp(pkg: String) {
         defaultApp = pkg
         LinkagePrefs.setDefault(app, pkg)
+        syncLaunchInMenu()
         ToggleShortcuts.markDirty(app)
     }
 
@@ -797,6 +820,7 @@ class MiuixAppState(val activity: ComponentActivity) {
         apps = chosen
         LinkagePrefs.setApps(app, chosen)
         defaultApp = LinkagePrefs.getDefault(app)
+        syncLaunchInMenu()
         ToggleShortcuts.markDirty(app)
         maybeCleanUninstalled()
     }

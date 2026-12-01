@@ -822,6 +822,8 @@ public class MainActivity extends AppCompatActivity {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LINKAGE, on).apply();
             // shortcut 组合随联动开关变化：开→「打开主页」，关→两个子开关
             ToggleShortcuts.markDirty(this);
+            // 关闭联动后子开关重新发布，可能挤掉默认应用：立即重建列表触发让位与提示
+            linkage.rebuildList();
             if (on) {
                 // 开启后提醒用户：以后怎么绕过自动跳转、进设置页（均基于现有能力，不新增入口）
                 linkage.showHintDialog();

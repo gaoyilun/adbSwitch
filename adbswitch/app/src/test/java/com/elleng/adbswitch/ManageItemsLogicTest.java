@@ -47,4 +47,31 @@ public class ManageItemsLogicTest {
         // 「默认快捷应用」也发布到菜单时再占 1 条
         assertEquals(2, ManageItemsLogic.maxShortcutSlots(true, true));
     }
+
+    /**
+     * 反向漏洞：默认应用关着时子开关可勾满 3 个，此时再打开默认应用会让发布列表变 5 条，
+     * 截尾丢掉的是排在最后的默认应用——开关显示为开、菜单里却没有。
+     */
+    @Test
+    public void launchBlockedWhenSubSlotsFull() {
+        assertFalse(ManageItemsLogic.canShowLaunchInMenu(false, true, 3));
+    }
+
+    @Test
+    public void launchAllowedWhenSubSlotsAvailable() {
+        assertTrue(ManageItemsLogic.canShowLaunchInMenu(false, true, 2));
+        assertTrue(ManageItemsLogic.canShowLaunchInMenu(false, true, 0));
+    }
+
+    @Test
+    public void launchAllowedWhenNoDefaultApp() {
+        // 未设置默认应用时该条根本不发布，不必预留槽位
+        assertTrue(ManageItemsLogic.canShowLaunchInMenu(false, false, 3));
+    }
+
+    @Test
+    public void launchAllowedWhenLinkageOn() {
+        // 快捷打开开启时子开关不发布，槽位不冲突
+        assertTrue(ManageItemsLogic.canShowLaunchInMenu(true, true, 3));
+    }
 }

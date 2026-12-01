@@ -90,6 +90,11 @@ final class LinkageController {
             def = apps.get(0);
             LinkagePrefs.setDefault(activity, def);
         }
+        // 默认应用开始发布后可能挤不下（子开关已占满 3 个槽位）：自动让位并提示一次。
+        // 必须在下面算指纹之前做，否则指纹用的还是旧的「开」，界面不会刷新。
+        if (SwitchConfig.normalizeLaunchInMenu(activity)) {
+            Toast.makeText(activity, R.string.shortcut_slots_auto_off, Toast.LENGTH_LONG).show();
+        }
         // 内容指纹：配置与授权状态都没变就不重建。
         // 重建要移除/新建所有 Preference，并在主线程同步 getApplicationIcon（跨进程 + 解码），
         // 而 onResume 每次都会走到这里 —— 每次回前台都为一份没变的列表重做一遍纯属浪费。
@@ -192,7 +197,12 @@ final class LinkageController {
         shortcutApp.setChecked(SwitchConfig.isLaunchInMenu(activity));
         shortcutApp.setOnPreferenceChangeListener((p, v) -> {
             boolean on = (Boolean) v;
-            SwitchConfig.setLaunchInMenu(activity, on);
+            // 子开关已占满 3 个槽位时不允许再塞入默认应用：发布列表会被截尾，
+            // 默认应用实际进不了菜单，开关却显示为开。
+            if (!SwitchConfig.trySetLaunchInMenu(activity, on)) {
+                Toast.makeText(activity, R.string.shortcut_slots_full, Toast.LENGTH_SHORT).show();
+                return false;
+            }
             ToggleShortcuts.markDirty(activity);
             return true;
         });

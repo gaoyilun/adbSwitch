@@ -270,6 +270,8 @@
     <string name="manage_shortcut">快捷菜单</string>
     <string name="manage_shortcut_app">在快捷菜单中显示默认快捷应用</string>
     <string name="manage_shortcut_app_sum">关闭后快捷菜单不再显示默认快捷应用</string>
+    <string name="shortcut_slots_full">菜单已满，请在「管理开关项」中取消一个开关项</string>
+    <string name="shortcut_slots_auto_off">菜单已满，已移除默认快捷应用</string>
     <!-- 快捷方式中四个子开关的文案（桌面长按菜单条目） -->
     <string name="sc_toggle_dev_short">开发者选项</string>
     <string name="sc_toggle_dev_long">单独开关开发者选项，不打开界面</string>

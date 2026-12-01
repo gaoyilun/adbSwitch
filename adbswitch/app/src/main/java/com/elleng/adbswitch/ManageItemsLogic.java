@@ -35,4 +35,24 @@ public final class ManageItemsLogic {
     public static int maxShortcutSlots(boolean launchInMenu, boolean hasDefaultApp) {
         return 4 - 1 - (launchInMenu && hasDefaultApp ? 1 : 0);
     }
+
+    /**
+     * 「在快捷菜单中显示默认快捷应用」能否打开。
+     *
+     * <p>与 {@link #maxShortcutSlots} 是同一上限的两个方向：默认应用占位时，管理弹窗只允许勾
+     * {@code maxShortcutSlots(true, true)} 个即 2 个子开关；反过来子开关已占满 3 个时，
+     * 也不能再把默认应用塞进菜单。否则发布列表为「主开关 → 子开关 → 默认应用」共 5 条，
+     * 超出后从尾部截断，被挤掉的恰好是排在最后的默认应用——用户看到开关是开的、菜单里却没有。
+     *
+     * @param linkage        快捷打开开启时子开关不发布，不占槽位
+     * @param hasDefaultApp  未设置默认快捷应用时该条根本不发布，无需占位
+     * @param occupiedSubSlots 当前真正会发布的子开关数
+     */
+    public static boolean canShowLaunchInMenu(boolean linkage, boolean hasDefaultApp,
+                                              int occupiedSubSlots) {
+        if (linkage || !hasDefaultApp) {
+            return true;
+        }
+        return occupiedSubSlots < maxShortcutSlots(false, true);
+    }
 }

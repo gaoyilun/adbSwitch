@@ -115,6 +115,58 @@ public final class SwitchConfig {
                 .edit().putBoolean(KEY_SHORTCUT_LAUNCH, show).apply();
     }
 
+    /** 当前真正会发布到快捷菜单的子开关数（与「管理开关项」的计数口径一致） */
+    public static int shortcutSlotCount(Context ctx) {
+        int n = 0;
+        for (SwitchItem item : SwitchItem.values()) {
+            if (ManageItemsLogic.occupiesShortcutSlot(item.supported(), isShown(ctx, item),
+                    rawShortcut(ctx, item))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** 快捷菜单是否还有位置容纳「默认快捷应用」（与子开关勾选上限同一口径） */
+    public static boolean canShowLaunchInMenu(Context ctx) {
+        boolean linkage = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean("linkage_enabled", false);
+        String pkg = LinkagePrefs.getDefault(ctx);
+        return ManageItemsLogic.canShowLaunchInMenu(linkage,
+                pkg != null && !pkg.isEmpty(), shortcutSlotCount(ctx));
+    }
+
+    /**
+     * 尝试设置「在快捷菜单中显示默认快捷应用」。
+     *
+     * @return false 表示槽位已满、未写入（调用方负责让开关停留在关闭并提示）
+     */
+    public static boolean trySetLaunchInMenu(Context ctx, boolean show) {
+        if (show && !canShowLaunchInMenu(ctx)) {
+            return false;
+        }
+        setLaunchInMenu(ctx, show);
+        return true;
+    }
+
+    /**
+     * 校正「显示默认快捷应用」：子开关已占满槽位时自动关闭它（让位）。
+     *
+     * <p>{@link #trySetLaunchInMenu} 拦的是用户主动去开这一下；但占用集合还会被别的操作改变——
+     * 例如首次设置默认应用（此前该条根本不发布，管理项因此允许勾满 3 个子开关）、关闭「快捷打开」
+     * 后子开关重新发布。这些入口没有开关可拦，只能让默认应用让位，否则开关停在「开」而菜单里没有。
+     *
+     * @return true 表示本次发生了自动关闭，调用方负责提示用户
+     */
+    public static boolean normalizeLaunchInMenu(Context ctx) {
+        if (!isLaunchInMenu(ctx) || canShowLaunchInMenu(ctx)) {
+            return false;
+        }
+        setLaunchInMenu(ctx, false);
+        ToggleShortcuts.markDirty(ctx);
+        return true;
+    }
+
     /** 显示顺序（用户在「管理开关项」里拖动排出来的；残缺/未知项按枚举顺序补全） */
     public static List<SwitchItem> getOrder(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
