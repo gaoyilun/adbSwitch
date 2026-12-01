@@ -12,7 +12,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android%208.1%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com)
 [![Written in](https://img.shields.io/badge/Written%20in-Java-007396?logo=openjdk&logoColor=white)](https://www.java.com)
-[![UI](https://img.shields.io/badge/UI-Material%203-6750A4?logo=materialdesign&logoColor=white)](https://m3.material.io)
+![UI](https://img.shields.io/badge/UI-Material%203%20%2F%20MIUIX-6750A4?logo=materialdesign&logoColor=white)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 </div>
@@ -48,7 +48,7 @@ adbSwitch 就是为这件事做的：一个**一键真实改写系统状态的�
 | 🔔 **临时关闭并上岛，Live Updates 通知一键恢复** | 关闭调试后常驻一条通知，点一下即可恢复；Android 16+ 提升为「实时动态」状态栏胶囊 |
 | ⚡ **快捷打开** | 把会检测调试状态的应用加入快捷应用列表，点列表项或桌面快捷方式即「先关调试、再启动目标应用」；重新开启调试时可自动强制停止这些应用（默认开启），避免其在状态翻转瞬间读到调试 |
 | 🌐 **多语言界面** | 内置英文（res/values-en） |
-| 🎨 **Material 3 + 动态取色** | 全面采用 M3 组件与色彩角色，Android 12+ 跟随壁纸取色 |
+| 🎨 **双界面主题：Material 3 / MIUIX** | 默认 Material 3，全面采用 M3 组件与色彩角色，Android 12+ 跟随壁纸取色；可在设置中切换为 MIUIX（小米 HyperOS 风格），跟随系统深浅色。切换即时生效，两套界面共用同一份配置 |
 
 ## 🔑 工作原理与授权
 
@@ -91,7 +91,7 @@ adb shell pm grant com.elleng.adbswitch android.permission.WRITE_SECURE_SETTINGS
 | 系统版本 | Android 8.1（API 27）及以上 |
 | 无线调试 | Android 11（API 30）及以上（该版本才引入无线调试） |
 | 授权方式 | 免root模式需一次性授权（手动 adb，或借助已有的 root / Shizuku 代跑）；无 root 且无 Shizuku 的设备亦可用 |
-| 动态取色 | Android 12+ 跟随壁纸；低版本回落静态配色 |
+| 界面主题 | 默认 Material Design（Android 12+ 跟随壁纸动态取色，低版本回落静态配色）；可切换 MIUIX（小米 HyperOS 风格，跟随系统深浅色） |
 
 ## 🚀 安装与使用
 
@@ -100,12 +100,13 @@ adb shell pm grant com.elleng.adbswitch android.permission.WRITE_SECURE_SETTINGS
 3. 按需定制开关项：进入「管理开关项」，逐项设置显示 / 跟随主开关 / 是否加入快捷菜单并拖动排序；不想让本应用接管的项直接隐藏；
 4. 下拉通知栏编辑快捷开关，把「调试开关」磁贴拖进快捷区（长按磁贴可回到主页）；
 5. 想临时过检：关闭调试，需要时连无障碍痕迹一起关；用完点常驻通知上的「恢复打开」；
-6. 想一键直达：进入「快捷打开」添加目标应用，长按该行可创建桌面快捷方式。
+6. 想一键直达：进入「快捷打开」添加目标应用，长按该行可创建桌面快捷方式；
+7. 想换界面风格：进入「通用 → 界面主题」，在 Material Design 与 MIUIX 之间切换，立即生效、随时可切回。
 
 ## 🛠️ 从源码构建
 
 ```bash
-# 本机需 JDK 17+ 与 Android SDK（API 36）
+# 本机需 JDK 17+ 与 Android SDK（API 37）
 git clone https://github.com/gaoyilun/adbSwitch.git
 cd adbSwitch
 ./build-all.sh        # 自动定位 Gradle；无签名文件时自动生成调试用 keystore
@@ -126,7 +127,7 @@ cd adbSwitch
 
 ### 已知限制
 
-- 免root模式下「开启调试前先强制停止快捷应用」需要 shell 能力（`am force-stop`），因此**仅在设备装有 Shizuku 时生效**；纯免root且无 Shizuku 时会跳过这一步，其余功能不受影响。
+- 免root模式下「开启调试前先强制停止快捷应用」需要 shell 能力（`am force-stop`），因此**仅在设备装有 Shizuku 或 root 可用时生效**；两者皆无时会跳过这一步并给出提示，其余功能不受影响。
 - 部分厂商会在 `pm grant` 上叠加额外限制。若授权命令报错，可先在开发者选项中确认相关开关，或改用 root / Shizuku 模式。
 
 ## ❓ 常见问题

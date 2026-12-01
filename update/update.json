@@ -1,9 +1,9 @@
 {
-  "versionCode": 8,
-  "versionName": "1.1.2",
-  "notes": "1.1.2：常驻通知标题改为跟随主开关项显示；更新下载模块代码清理与稳定性修复。",
+  "versionCode": 9,
+  "versionName": "1.1.3",
+  "notes": "1.1.3：新增界面主题切换，可选 MIUIX 风格；修复 MIUIX 下「自动关闭快捷应用」开关无法操作等问题。",
   "mandatory": false,
-  "apkUrl": "https://github.com/gaoyilun/adbSwitch/releases/download/v1.1.2/com.elleng.adbswitch-1.1.2-universal-release.apk",
+  "apkUrl": "https://github.com/gaoyilun/adbSwitch/releases/download/v1.1.3/com.elleng.adbswitch-1.1.3-universal-release.apk",
   "fallbackUrl": "https://github.com/gaoyilun/adbSwitch/releases",
-  "sha256": "7d059efa35788408abc0ae44b05cc60950737e57ae221b48de484fdee9444f7d"
+  "sha256": "d181f9332bbb8dfbc9a27d674bf9cd9801b0c65e9587e8a08837e2bc376d3374"
 }

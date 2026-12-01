@@ -12,7 +12,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android%208.1%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com)
 [![Written in](https://img.shields.io/badge/Written%20in-Java-007396?logo=openjdk&logoColor=white)](https://www.java.com)
-[![UI](https://img.shields.io/badge/UI-Material%203-6750A4?logo=materialdesign&logoColor=white)](https://m3.material.io)
+![UI](https://img.shields.io/badge/UI-Material%203%20%2F%20MIUIX-6750A4?logo=materialdesign&logoColor=white)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 </div>
@@ -48,7 +48,7 @@ The project is open source under GPL-3.0; the code can be reviewed and built by 
 | 🔔 **Temporary off with Live Update, one-tap restore** | After turning debugging off, a persistent notification lets you restore with one tap (upgraded to a status-bar "Live Update" capsule on Android 16+) |
 | ⚡ **Quick Launch** | Add apps that probe the debug state to a Quick-Launch list; tapping a list item or a home-screen shortcut does "turn debug off first, then launch the target app"; when re-enabling debugging it can auto force-stop those apps (on by default) to stop them reading the debug state at the moment of the flip |
 | 🌐 **Multilingual UI** | Ships English (`res/values-en`) |
-| 🎨 **Material 3 + dynamic color** | Full M3 components and color roles, with wallpaper-based dynamic color on Android 12+ |
+| 🎨 **Two UI themes: Material 3 / MIUIX** | Material 3 by default, with full M3 components and color roles and wallpaper-based dynamic color on Android 12+; switch to MIUIX (Xiaomi HyperOS style, follows system light/dark) in Settings. Applies instantly, and both themes share the same configuration |
 
 ## 🔑 How it works & authorization
 
@@ -91,7 +91,7 @@ Besides the default no-root channel, you can switch to Shizuku or root mode in t
 | Android version | Android 8.1 (API 27) and above |
 | Wireless debugging | Android 11 (API 30) and above (wireless debugging was introduced in that version) |
 | Authorization | No-root mode needs a one-time authorization (manual adb, or delegate via existing root / Shizuku); devices with no root and no Shizuku also work |
-| Dynamic color | Android 12+ follows the wallpaper; lower versions fall back to static colors |
+| UI theme | Material Design by default (dynamic color from the wallpaper on Android 12+, static palette on lower versions); switchable to MIUIX (Xiaomi HyperOS style, follows system light/dark) |
 
 ## 🚀 Install & use
 
@@ -100,12 +100,13 @@ Besides the default no-root channel, you can switch to Shizuku or root mode in t
 3. Customize the items: open "Manage switch items" to set visibility / follow-main-switch / shortcut-menu per item and drag to reorder; hide anything you do not want this app to manage;
 4. Pull down the notification shade, edit the quick tiles, and drag the "Debug Switch" tile into the quick settings area (long-press the tile to return to the app);
 5. To pass a check temporarily: turn debugging off, include accessibility traces if needed, and when done tap "Restore" on the persistent notification;
-6. For one-tap access: go to "Quick Launch", add the target app, and long-press that row to create a home-screen shortcut.
+6. For one-tap access: go to "Quick Launch", add the target app, and long-press that row to create a home-screen shortcut;
+7. To change the look: open "General → UI theme" and switch between Material Design and MIUIX; it applies instantly and you can switch back anytime.
 
 ## 🛠️ Build from source
 
 ```bash
-# Requires JDK 17+ and Android SDK (API 36) locally
+# Requires JDK 17+ and Android SDK (API 37) locally
 git clone https://github.com/gaoyilun/adbSwitch.git
 cd adbSwitch
 ./build-all.sh        # auto-locates Gradle; generates a debug keystore automatically when none exists
@@ -126,7 +127,7 @@ cd adbSwitch
 
 ### Known limitations
 
-- In no-root mode, "auto force-stop linked apps before enabling debugging" needs shell capability (`am force-stop`), so it **only takes effect when the device has Shizuku**; in pure no-root without Shizuku that step is skipped and everything else is unaffected.
+- In no-root mode, "auto force-stop linked apps before enabling debugging" needs shell capability (`am force-stop`), so it **only takes effect when the device has Shizuku or root available**; when neither exists that step is skipped with a notice and everything else is unaffected.
 - Some vendors add extra restrictions on `pm grant`. If the authorization command errors out, first confirm the relevant switches in Developer options, or switch to the root / Shizuku mode.
 
 ## ❓ FAQ
